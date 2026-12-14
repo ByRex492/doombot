@@ -505,6 +505,11 @@ class Puente:
             if nombre
             else None
         )
+        if activo is not None:
+            from doombot.agent.memoria import FUERA
+
+            agente = self._montaje.agente
+            activo.leido_fuera = lambda: agente.ha_usado(FUERA)
         self._montaje.modos.poner_proyecto(activo)
 
     def _reactivar_proyecto(self) -> None:

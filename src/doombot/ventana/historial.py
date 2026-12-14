@@ -23,6 +23,7 @@ import json
 import re
 import secrets
 import threading
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -365,6 +366,8 @@ class ProyectoActivo:
         self.nombre = nombre
         self._actual = actual
         """Id de la conversacion abierta: no se le cuenta su propio resumen."""
+        self.leido_fuera: Callable[[], bool] = lambda: False
+        """Si en la orden en curso ya ha leido algo de fuera. Lo conecta la ventana."""
 
     def contexto(self) -> str:
         return self.historial.contexto_proyecto(self.nombre, excluir=self._actual())
@@ -394,6 +397,14 @@ class ProyectoActivo:
                 {"nota": texto("La decision o el dato, en una frase.")},
                 requeridos=("nota",),
                 narrar=lambda a: f"Lo apunto en el proyecto: {a.get('nota')}",
+                # La nota entra en todos los chats del proyecto: si en esta orden se ha
+                # leido algo de fuera, podria venir de ahi y no del usuario (D-048).
+                confirmar=lambda a: (
+                    f"Voy a apuntar en el proyecto «{self.nombre}»: «{a.get('nota')}». En esta "
+                    "orden he leído páginas, ficheros o comandos: comprueba que es tuyo."
+                    if self.leido_fuera()
+                    else None
+                ),
                 familia="consulta",
             ),
         ]

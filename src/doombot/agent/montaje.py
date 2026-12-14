@@ -186,10 +186,18 @@ def system_prompt(
 
 def _leido_fuera(agente: Agente) -> bool:
     """Si en la orden en curso ya ha entrado texto de fuera (paginas, ficheros, pantalla)."""
-    return any(
-        (h := agente.herramientas.get(n)) is not None and h.familia in FUERA
-        for n in agente.usadas()
-    )
+    return agente.ha_usado(FUERA)
+
+
+# Lo que trae texto de alguien que no es el usuario ni su equipo: paginas,
+# resultados de busqueda y lo que se ve en la pantalla. Abrir una pagina en el
+# navegador del usuario no trae nada de vuelta.
+_DE_INTERNET = frozenset({"web", "vision"})
+
+
+def _leido_internet(agente: Agente) -> bool:
+    """Si en la orden en curso ya ha leido internet o la pantalla (D-048)."""
+    return agente.ha_usado(_DE_INTERNET, salvo=("abrir_en_navegador",))
 
 
 def _conectar_contexto(agente: Agente, memoria: Memoria | None, taller: Taller | None) -> None:
@@ -215,6 +223,7 @@ def _conectar_contexto(agente: Agente, memoria: Memoria | None, taller: Taller |
         fuentes.append(de_memoria)
     if taller is not None:
         taller.avisar = lambda texto_: agente.narrar("aviso", texto_)
+        taller.leido_internet = lambda: _leido_internet(agente)
 
         def del_taller(tarea: str) -> str:
             taller.nueva_orden(tarea)

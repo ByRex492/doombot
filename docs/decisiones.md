@@ -1997,3 +1997,87 @@ sale». Hasta ahora solo leía texto.
 
 **Sin verificar**: la captura de pantalla real, y minimizar y restaurar la ventana. No se capturó
 la pantalla con el usuario delante.
+
+## D-048 — Cerrar los atajos que se saltaban las confirmaciones
+
+**Contexto.** 14/12/2026. Una revisión de seguridad del agente (pedida en octubre y retomada ahora)
+encontró que lo peligroso podía hacerse **sin ninguna pregunta**, justo lo que D-033 quería
+evitar. Medido con el bucle de verdad y un «modelo» de guion que hace lo que haría uno engañado
+por una página, con el usuario negándolo todo: leyó una clave SSH, ejecutó un script y escribió en
+`.bashrc`, y no se pidió ni una confirmación. Los caminos eran cuatro:
+- **La lista de «solo lectura» miraba el nombre del programa, no sus opciones.** `rg --pre sh`
+  ejecuta un script; `find -fprintf`, `sort -o`, `uniq entrada salida`, `tree -o` y
+  `git log --output` escriben ficheros (también en el arranque); `xdg-mime default` y
+  `wmctrl -c` cambian el escritorio.
+- **Lo sensible se miraba antes de que la shell expandiera.** `cat ~/.ss?/id_*` leía la clave;
+  `grep -r … ~` leía `.ssh` y el `.env` con las claves de los modelos sin nombrarlos.
+- **El navegador propio abría `file://`**: `navegar("file:///…/id_rsa")` devolvía la clave (se
+  comprobó con Chromium). En Windows, `abrir_en_navegador` pasa por `os.startfile`, que con
+  `file:///…/x.bat` lo ejecuta; y `abrir_aplicacion` con argumento le pasa `/c …` al Símbolo del
+  sistema.
+- **El taller (D-045) ejecuta sin preguntar lo que se escribe en él.** Tras leer una página,
+  `python -c "…"` o `python enviar.py` podían leer la clave y mandarla fuera: el comando no nombra
+  ninguna ruta de fuera. La propia D-045 lo dejaba escrito como límite.
+
+Y algo menor: `anotar_en_proyecto` (D-040) guardaba sin preguntar notas que entran en todos los
+chats del proyecto. Una página podía dejar ahí sus instrucciones para las conversaciones
+siguientes.
+
+**Decisión.**
+1. **Reglas por programa en `es_solo_lectura`** (`agent/sistema.py`). Se mantiene la lista corta,
+   pero cada programa tiene sus opciones peligrosas: las largas también abreviadas (`--out=`), y
+   las cortas también juntas (`sort -uo`). Además:
+   - `grep` recursivo y `rg` sobre carpetas se preguntan. Para buscar en un proyecto está
+     `buscar_texto`, que ahora se salta los ficheros y carpetas sensibles, además de los ocultos;
+   - `uniq` con fichero de salida, `hostname nombre`, `ifconfig eth0 down`, `ip … set|add|del…`,
+     `wmctrl` que no sea listar y `xdg-mime` que no sea `query` se preguntan;
+   - los comodines se expanden antes de mirar si hay algo sensible (con `Path.glob`, que cuenta
+     también los ocultos: se pregunta de más, nunca de menos). El valor de `--opcion=ruta` también
+     se mira.
+2. **Solo páginas web**: `navegar` y `leer_url` solo aceptan http(s); `abrir_en_navegador`, http(s)
+   y `mailto:`. Es la misma regla que ya tenía el `abrir_enlace` de la ventana.
+3. **Abrir una app con argumento se pregunta si el argumento puede ejecutar algo**
+   (`agent/apps.py`): una terminal o un intérprete con cualquier argumento, un script o programa
+   (salvo en un editor, que lo abre para editarlo), o algo que no es ni una página ni un fichero.
+4. **El taller pregunta antes de ejecutar si en la orden ha leído internet o la pantalla**
+   (familias `web` y `vision`, salvo `abrir_en_navegador`, que no trae nada de vuelta). Escribir y
+   editar siguen libres, porque se deshacen. La pregunta dice por qué se pregunta. En la orden
+   siguiente, sin internet, vuelve la autonomía. Se apoya en lo que ya usaban la memoria (D-043) y
+   la visión (D-047), ahora como `Agente.ha_usado(familias)`.
+5. **`anotar_en_proyecto` se pregunta si en la orden ha entrado algo de fuera**, igual que
+   `recordar` en la memoria.
+
+**Descartado.**
+- *Una lista de comandos permitidos con sus argumentos exactos* (como un *sandbox* de
+  verdad). Sería más seguro, pero rompería el uso normal de la terminal. Las reglas por programa
+  cubren lo que se midió, y lo que no se reconoce se sigue preguntando.
+- *Quitarle la autonomía al taller cuando se ha leído cualquier fichero o comando* (la familia
+  `FUERA` de D-043). Leer su propio código es lo normal al programar: el taller dejaría de serlo.
+  El riesgo está en lo que viene de internet.
+- *Preguntar toda petición web después de leer algo sensible* (marcar los datos como
+  «contaminados»). Con los cuatro arreglos, leer algo sensible ya se pregunta siempre, y esa
+  pregunta es el control.
+
+**Límites que quedan.**
+- La marca de internet dura una orden. Si en una orden se lee una página y en la siguiente se le
+  pide ejecutar en el taller, no se pregunta. A partir de tres resultados, lo leído se manda
+  resumido en una línea (D-033), y eso lo reduce, pero no lo elimina.
+- Un comando que no está en la lista se sigue preguntando, como siempre. Pero `git status` o
+  `git diff` en un repositorio con una configuración maliciosa (`core.fsmonitor`,
+  `diff.external`) pueden ejecutar programas. Hace falta que alguien haya escrito antes ese
+  `.git/config`.
+- Las reglas de Windows (`ipconfig`, Símbolo del sistema, `.bat` por el Explorador) se han probado
+  con tests desde Linux, no en un Windows de verdad.
+
+**Verificado** (Linux, sin modelo):
+- el mismo guion de antes: ahora pregunta tres veces y, negado, no se ejecuta nada;
+- tests nuevos en `test_agent_herramientas.py`, `test_taller.py` y `test_proyectos.py`:
+  - 26 comandos que se colaban, y 13 que de verdad solo miran y siguen sin preguntar;
+  - comodines, `rg` y `buscar_texto`;
+  - las URL que no son páginas web;
+  - abrir apps con argumentos;
+  - un agente que busca en internet y luego quiere ejecutar en el taller: se pregunta, y en la
+    orden siguiente no;
+- de paso, `test_vision.py` se salta si falta Pillow (extra `vision`), como `test_kokoro.py`. Antes,
+  `pytest -m "not hardware"` se paraba al empezar en un equipo sin ese extra;
+- suite: 786 en verde con Pillow, y 764 sin él.

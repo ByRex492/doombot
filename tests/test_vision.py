@@ -8,7 +8,6 @@ import json
 
 import httpx
 import pytest
-from PIL import Image
 
 from doombot.agent.herramientas import Herramienta, texto
 from doombot.agent.montaje import montar
@@ -16,6 +15,10 @@ from doombot.agent.vision import Ojos, preparar
 from doombot.agent.vision import crear_ojos as crear_ojos_real  # antes de que conftest la tape
 from doombot.backends.base import BackendError, LlamadaHerramienta, PasoModelo
 from doombot.backends.vision import ModeloVision, construir_vision, eleccion
+
+# Preparar imagenes necesita Pillow (extra vision). Sin el, se salta este fichero y
+# el resto de la suite sigue, como con test_kokoro.
+Image = pytest.importorskip("PIL.Image")
 
 
 class ModeloFalso:

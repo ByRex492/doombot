@@ -307,6 +307,51 @@ def test_el_agente_programa_en_el_taller_sin_preguntar_y_lo_apunta(taller, proye
     m.cerrar()
 
 
+def test_tras_leer_internet_ejecutar_en_el_taller_se_pregunta(taller, proyecto):
+    """D-048: una pagina podria haberle dictado el programa. Escribir sigue libre."""
+    import httpx
+
+    preguntas: list[str] = []
+    ejecutar = {"comando": "python main.py", "carpeta": str(proyecto)}
+    cerebro = Guion(
+        PasoModelo("", [LlamadaHerramienta("1", "buscar_web", {"consulta": "juego naves"})]),
+        PasoModelo("", [LlamadaHerramienta("2", "escribir_fichero", {
+            "ruta": str(proyecto / "main.py"), "contenido": "print('nave')\n"})]),
+        PasoModelo("", [LlamadaHerramienta("3", "ejecutar_comando", ejecutar)]),
+        PasoModelo("Hecho."),
+        # Otra orden, sin leer nada de internet: vuelve la autonomia.
+        PasoModelo("", [LlamadaHerramienta("4", "ejecutar_comando", ejecutar)]),
+        PasoModelo("Lanzado."),
+    )  # fmt: skip
+    m = montar(
+        narrar=lambda *a: None,
+        confirmar=lambda p: preguntas.append(p) or False,
+        cerebro_=cerebro,
+        taller=taller,
+    )
+    m.web.cliente = httpx.Client(
+        transport=httpx.MockTransport(lambda req: httpx.Response(200, text="<html></html>"))
+    )
+    m.agente.ejecutar("busca ideas para el juego de naves y pruébalo")
+    assert (proyecto / "main.py").exists()  # escribir no pregunto
+    assert len(preguntas) == 1 and "python main.py" in preguntas[0]
+    assert "he leído internet" in preguntas[0]
+
+    m.agente.ejecutar("lánzalo")
+    assert len(preguntas) == 1  # orden nueva, sin internet: no se pregunta
+    m.cerrar()
+
+
+def test_lanzar_un_proceso_tras_leer_internet_tambien_se_pregunta(taller, proyecto):
+    taller.leido_internet = lambda: True
+    lanzar = next(h for h in taller.herramientas() if h.nombre == "proceso").pregunta
+    pregunta = lanzar({"accion": "lanzar", "comando": "python main.py", "carpeta": str(proyecto)})
+    assert pregunta and "he leído internet" in pregunta
+    assert not taller.comando_libre("python main.py", str(proyecto))
+    taller.leido_internet = lambda: False
+    assert taller.comando_libre("python main.py", str(proyecto))
+
+
 def test_sin_taller_el_prompt_no_lo_menciona():
     m = montar(narrar=lambda *a: None, confirmar=lambda p: True, cerebro_=Guion())
     assert "Tu taller es" not in m.agente.system and "proceso" not in m.agente.herramientas

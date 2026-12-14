@@ -17,7 +17,10 @@ se aguanta. Lo que lo hace seguro no es preguntar, sino poder volver atras:
 
 Limite honesto: un programa escrito en el taller y ejecutado ahi puede hacer
 lo que quiera en el equipo, y eso no se puede detectar mirando el comando.
-La proteccion ahi es que lo que lee de fuera son datos y no ordenes (D-033).
+La proteccion ahi es que lo que lee de fuera son datos y no ordenes (D-033),
+y que **si en la orden ha leido internet o la pantalla, ejecutar se pregunta
+tambien dentro del taller** (D-048): una pagina con instrucciones escondidas
+podria haberle dictado el programa. Escribir sigue libre, porque se deshace.
 
 Y un **diario** por proyecto (``.doom/diario.md``): que se pidio, que se hizo y
 que ficheros cambiaron, sin gastar peticiones -es la respuesta del propio
@@ -131,6 +134,8 @@ class Taller:
         self._tocados: dict[Path, str] = {}
         """Proyectos tocados en la orden en curso -> su punto de control."""
         self.avisar: Callable[[str], None] = lambda _texto: None
+        self.leido_internet: Callable[[], bool] = lambda: False
+        """Si en la orden ya ha leido internet o la pantalla (D-048). Lo conecta ``montar``."""
 
     @property
     def raiz(self) -> Path:
@@ -179,6 +184,8 @@ class Taller:
         """Un comando que se ejecuta en el taller y no sale de el."""
         if not self.autonomo or not carpeta or not self.dentro(carpeta):
             return False
+        if self.leido_internet():
+            return False
         if _SALE.search(comando) or (_PIP.search(comando) and not _VENV.search(comando)):
             return False
         base = self._absoluta(carpeta)
@@ -196,6 +203,15 @@ class Taller:
                 continue
             return False
         return True
+
+    def nota_internet(self, carpeta: str) -> str:
+        """Por que se pregunta algo del taller, si es por lo leido en internet (D-048)."""
+        if self.autonomo and carpeta and self.dentro(carpeta) and self.leido_internet():
+            return (
+                " (Es del taller, pero en esta orden he leído internet o tu pantalla, y lo que "
+                "ejecute podría venir de ahí.)"
+            )
+        return ""
 
     # -- puntos de control --------------------------------------------------------
     def nueva_orden(self, tarea: str) -> None:
@@ -442,9 +458,12 @@ class Taller:
         def permiso_proceso(a: dict[str, Any]) -> str | None:
             if str(a.get("accion", "")).lower() != "lanzar":
                 return None
-            if self.comando_libre(str(a.get("comando", "")), str(a.get("carpeta", ""))):
+            carpeta = str(a.get("carpeta", ""))
+            if self.comando_libre(str(a.get("comando", "")), carpeta):
                 return None
-            return f"Voy a dejar en marcha en tu equipo: {a.get('comando')}"
+            return f"Voy a dejar en marcha en tu equipo: {a.get('comando')}" + self.nota_internet(
+                carpeta
+            )
 
         def proceso(accion: str, nombre: str = "", comando: str = "", carpeta: str = "") -> str:
             if str(accion).lower() == "lanzar" and carpeta:

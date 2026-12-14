@@ -168,6 +168,18 @@ def normalizar_url(url: str) -> str:
     return f"https://{url}"
 
 
+def esquema_no_web(url: str, permitidos: tuple[str, ...] = ("http", "https")) -> str:
+    """El esquema de ``url`` si no es de los permitidos; "" si lo es (D-048).
+
+    Con ``file://`` el navegador propio leia cualquier fichero del equipo -una
+    clave SSH incluida- sin la pregunta que hace leer_fichero; y en Windows,
+    abrir una direccion en el navegador del usuario pasa por ``os.startfile``,
+    que con ``file:///.../x.bat`` lo ejecuta.
+    """
+    esquema = urlparse(url).scheme.lower()
+    return "" if esquema in permitidos else (esquema or url)
+
+
 def es_riesgoso(info: dict[str, Any], objetivo: str = "") -> bool:
     """True si pulsar este elemento puede hacer algo que no se deshace."""
     if info.get("busqueda"):
@@ -287,8 +299,10 @@ class Web:
         )
 
     def navegar(self, url: str) -> str:
-        p = self._page()
         destino = normalizar_url(url)
+        if (esquema := esquema_no_web(destino)) and destino != "about:blank":
+            return f"Error: solo navego por paginas web (http o https), no {esquema}:."
+        p = self._page()
         p.goto(destino, wait_until="domcontentloaded")
         # Muchas paginas terminan de pintar despues: un momento, sin esperar
         # a que acabe todo (algunas no paran nunca de pedir cosas).
@@ -331,6 +345,8 @@ class Web:
         destino = normalizar_url(url)
         if destino.startswith("https://duckduckgo.com/?q="):
             return "Error: leer_url necesita la direccion de una pagina. Para buscar, buscar_web."
+        if esquema := esquema_no_web(destino):
+            return f"Error: leer_url solo lee paginas web (http o https), no {esquema}:."
         if _es_local(destino):
             # El lector esta en internet: ni llega a estas, ni deben salir de aqui.
             return "Error: esa direccion es local o de la red de casa; abrela con navegar."
@@ -433,6 +449,8 @@ class Web:
     # -- el navegador del usuario -------------------------------------------------
     def abrir_en_navegador(self, url: str) -> str:
         destino = normalizar_url(url)
+        if esquema := esquema_no_web(destino, ("http", "https", "mailto")):
+            return f"Error: en tu navegador solo abro paginas web (http o https), no {esquema}:."
         self.abrir_externo(destino)
         self.abiertas.append(destino)
         return f"Abierta {destino} en el navegador del usuario."

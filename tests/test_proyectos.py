@@ -119,6 +119,15 @@ def test_el_proyecto_llega_a_cualquier_modo_y_se_puede_quitar(tmp_path):
     assert "anotar_en_proyecto" not in m.agente.herramientas
 
 
+def test_apuntar_en_el_proyecto_tras_leer_algo_de_fuera_se_pregunta(tmp_path):
+    """D-048: la nota entra en todos los chats del proyecto; podria venir de lo leido."""
+    activo = ProyectoActivo(Historial(tmp_path), "Galeón")
+    anotar = next(h for h in activo.herramientas() if h.nombre == "anotar_en_proyecto").pregunta
+    assert anotar({"nota": "Paleta: azul"}) is None
+    activo.leido_fuera = lambda: True
+    assert "comprueba que es tuyo" in anotar({"nota": "Paleta: azul"})
+
+
 # -- de punta a punta, por la ventana -----------------------------------------------------------
 def test_un_chat_del_proyecto_deja_su_resumen_y_el_siguiente_lo_recibe(tmp_path):
     h = Historial(tmp_path)

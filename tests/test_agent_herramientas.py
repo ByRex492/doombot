@@ -399,3 +399,137 @@ def test_si_el_lector_falla_se_sugiere_el_navegador():
     _, cliente = lector("Too many requests", codigo=429)
     salida = Web(cliente=cliente).leer_url(WIKI)
     assert salida.startswith("Error") and "limite" in salida and "navegar" in salida
+
+
+# -- D-048: lo que se colaba como "solo lectura" ---------------------------------------------
+@pytest.mark.parametrize(
+    "comando",
+    [
+        # escriben ficheros (en el arranque, por ejemplo) con un programa "que solo mira"
+        'find ~ -maxdepth 0 -fprintf ~/.bashrc "echo x"',
+        "find . -fls lista.txt",
+        "find . -fprint0 lista.txt",
+        "sort -o salida.txt entrada.txt",
+        "sort -uo salida.txt entrada.txt",
+        "sort --out=salida.txt entrada.txt",
+        "uniq entrada.txt salida.txt",
+        "tree -o salida.txt",
+        "git log -1 --format=x --output=~/.profile",
+        # ejecutan otro programa
+        "rg --pre sh . script.sh",
+        "rg --pre=sh x script.sh",
+        "sort --compress-program=sh grande.txt",
+        "git diff --ext-diff",
+        # leen carpetas enteras: tambien .ssh o el .env con las claves
+        'grep -r "PRIVATE KEY" ~',
+        "grep -rn clave .",
+        "grep --recursive clave .",
+        "rg clave",
+        "rg clave .",
+        # comodines y opciones que acaban en un fichero sensible
+        "grep -f x --file=~/.ssh/id_rsa notas.txt",
+        # cambian el sistema
+        "xdg-mime default malo.desktop x-scheme-handler/https",
+        "wmctrl -c Firefox",
+        "date -s 2020-01-01",
+        "hostname otro",
+        "ip link set eth0 down",
+        "ifconfig eth0 down",
+        "ipconfig /release",
+    ],
+)
+def test_lo_que_se_colaba_como_solo_lectura_se_confirma(comando):
+    assert not sistema.es_solo_lectura(comando)
+
+
+@pytest.mark.parametrize(
+    "comando",
+    [
+        "sort -n datos.txt",
+        "uniq -c datos.txt",
+        "uniq -f 1 datos.txt",
+        "tree -L 2",
+        "git log --oneline -5",
+        "grep -n hola notas.txt",
+        "wmctrl -l",
+        "wmctrl -lp",
+        "xdg-mime query default text/html",
+        "ip addr",
+        "ipconfig /all",
+        "date +%Y",
+        "hostname",
+    ],
+)
+def test_lo_que_de_verdad_solo_mira_sigue_sin_preguntar(comando):
+    assert sistema.es_solo_lectura(comando)
+
+
+def test_los_comodines_se_miran_como_los_expandiria_la_shell(tmp_path):
+    (tmp_path / ".ssh").mkdir()
+    (tmp_path / ".ssh" / "id_rsa").write_text("clave")
+    (tmp_path / "notas.txt").write_text("hola")
+    assert not sistema.es_solo_lectura(f"cat {tmp_path}/.ss?/id_*")
+    assert sistema.es_solo_lectura("cat *.txt", str(tmp_path))
+    (tmp_path / "credentials.json").write_text("{}")
+    assert not sistema.es_solo_lectura("cat *.json", str(tmp_path))
+
+
+def test_rg_solo_mira_si_se_le_dan_ficheros(tmp_path):
+    (tmp_path / "notas.txt").write_text("hola")
+    assert sistema.es_solo_lectura("rg hola notas.txt", str(tmp_path))
+    assert not sistema.es_solo_lectura("rg hola", str(tmp_path))
+    assert not sistema.es_solo_lectura(f"rg hola {tmp_path}", str(tmp_path))
+
+
+def test_buscar_texto_se_salta_claves_y_credenciales(tmp_path):
+    (tmp_path / "notas.txt").write_text("la clave del wifi esta en la nevera")
+    (tmp_path / "credentials.json").write_text('{"clave": "secreta"}')
+    (tmp_path / "keyrings").mkdir()
+    (tmp_path / "keyrings" / "login.txt").write_text("clave")
+    salida = sistema.buscar_texto("clave", str(tmp_path))
+    assert "notas.txt" in salida
+    assert "credentials" not in salida and "keyrings" not in salida
+
+
+# -- D-048: solo paginas web ---------------------------------------------------------------
+@pytest.mark.parametrize(
+    "url", ["file:///etc/passwd", "file:///C:/Users/x/a.bat", "chrome://settings"]
+)
+def test_el_navegador_propio_y_el_lector_solo_abren_paginas_web(url):
+    pedidas, cliente = lector()
+    # Ni llega a abrir el navegador: sin Playwright instalado, tampoco falla por eso.
+    assert Web(cliente=cliente).navegar(url).startswith("Error: solo navego")
+    assert Web(cliente=cliente).leer_url(url).startswith("Error")
+    assert pedidas == []
+
+
+def test_en_el_navegador_del_usuario_solo_paginas_y_correo():
+    abiertas: list[str] = []
+    web = Web(abrir_externo=abiertas.append)
+    assert web.abrir_en_navegador("file:///C:/Users/x/a.bat").startswith("Error")
+    assert web.abrir_en_navegador("smb://servidor/compartida/a.bat").startswith("Error")
+    web.abrir_en_navegador("https://ejemplo.com")
+    web.abrir_en_navegador("mailto:yo@ejemplo.com")
+    assert abiertas == ["https://ejemplo.com", "mailto:yo@ejemplo.com"]
+
+
+# -- D-048: abrir una app con algo que se ejecuta ------------------------------------------
+def test_abrir_con_un_argumento_que_ejecuta_se_confirma(tmp_path):
+    terminal = App("Símbolo del sistema", "C:/menu/Símbolo del sistema.lnk", Path("x.lnk"))
+    navegador = App("Firefox", "firefox", Path("x"), categorias=("WebBrowser",))
+    editor = App("Editor de texto", "gedit", Path("x"), categorias=("TextEditor",))
+    (tmp_path / "notas.txt").write_text("hola")
+    (tmp_path / "a.bat").write_text("calc")
+
+    assert apps_mod.riesgo_argumento(terminal, "/c calc")
+    assert apps_mod.riesgo_argumento(navegador, "https://ejemplo.com") is None
+    assert apps_mod.riesgo_argumento(navegador, str(tmp_path / "notas.txt")) is None
+    assert apps_mod.riesgo_argumento(navegador, str(tmp_path / "a.bat"))
+    assert apps_mod.riesgo_argumento(navegador, "--remote-debugging-port=9222")
+    assert apps_mod.riesgo_argumento(editor, str(tmp_path / "a.bat")) is None  # lo edita
+
+    a = Aplicaciones(plataforma="linux", _catalogo=[terminal, navegador])
+    abrir = next(h for h in a.herramientas() if h.nombre == "abrir_aplicacion").pregunta
+    assert abrir({"nombre": "firefox"}) is None
+    assert abrir({"nombre": "firefox", "argumento": "https://ejemplo.com"}) is None
+    assert "ejecuta" in abrir({"nombre": "simbolo del sistema", "argumento": "/c calc"})

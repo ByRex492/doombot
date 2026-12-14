@@ -12,7 +12,9 @@ Buscar por nombre generico y palabras clave es lo que permite que "abre el
 navegador" encuentre Firefox sin que el modelo sepa como se llama.
 
 Abrir no se confirma (se deshace cerrando). Cerrar si: puede perder trabajo
-sin guardar (D-033).
+sin guardar (D-033). Y abrir *con un argumento* tambien, cuando el argumento
+puede ejecutar algo (D-048): una terminal o un interprete con lo que sea, o
+cualquier app con un script o algo que no es ni una pagina ni un fichero.
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ import csv
 import difflib
 import io
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -233,6 +236,46 @@ def buscar(apps: Iterable[App], consulta: str, limite: int = 5) -> list[App]:
     return [a for _, a in puntuadas[:limite]]
 
 
+# -- abrir con argumentos ----------------------------------------------------------
+# Apps que ejecutan lo que se les pasa: en Windows, os.startfile con arguments le
+# pasa "/c ..." al Simbolo del sistema o "-c ..." a PowerShell.
+_INTERPRETES = re.compile(
+    r"\b(cmd|command prompt|simbolo del sistema|powershell|pwsh|terminal|konsole|xterm|"
+    r"alacritty|kitty|tilix|guake|terminator|wezterm|bash|zsh|fish|wsl|ubuntu|python\d*|idle|"
+    r"node|java|ruby|perl|php|wscript|cscript|mshta|rundll32|regedit)\b"
+)
+# Ficheros que se ejecutan al abrirlos (el Explorador ejecuta un .bat que se le pase).
+_EJECUTABLES = frozenset({
+    ".bat", ".cmd", ".com", ".exe", ".msi", ".scr", ".ps1", ".vbs", ".vbe", ".js", ".jse",
+    ".wsf", ".wsh", ".hta", ".lnk", ".url", ".reg", ".cpl", ".msc", ".jar", ".sh", ".py",
+    ".pyw", ".desktop", ".appimage", ".run", ".command", ".app",
+})  # fmt: skip
+
+
+def es_interprete(app: App) -> bool:
+    nombres = normalize(f"{app.nombre} {Path(app.ident).stem}")
+    return "terminalemulator" in {c.lower() for c in app.categorias} or bool(
+        _INTERPRETES.search(nombres)
+    )
+
+
+def riesgo_argumento(app: App, argumento: str) -> str | None:
+    """Por que abrir ``app`` con ``argumento`` puede ejecutar algo, o None si no puede."""
+    if es_interprete(app):
+        return f"{app.nombre} ejecuta lo que se le pasa"
+    if re.match(r"^https?://", argumento, re.IGNORECASE):
+        return None
+    ruta = Path(os.path.expandvars(argumento)).expanduser()
+    if not ruta.exists():
+        return "no es ni una pagina web ni un fichero que exista"
+    # Un editor abre el script para editarlo, no lo ejecuta. Solo se sabe en Linux,
+    # por las categorias del .desktop.
+    editor = {"texteditor", "ide"} & {c.lower() for c in app.categorias}
+    if ruta.suffix.lower() in _EJECUTABLES and not editor:
+        return "es un programa o un script, y abrirlo lo ejecuta"
+    return None
+
+
 # -- lanzar y cerrar ------------------------------------------------------------
 def _sin_codigos(exec_: str) -> list[str]:
     """``Exec`` de un .desktop sin los %f, %U... que rellena el escritorio."""
@@ -303,6 +346,18 @@ class Aplicaciones:
         otras = [a.nombre for a in candidatas[1:3]]
         nota = f" (otras parecidas: {', '.join(otras)})" if otras else ""
         return f"Abierta {app.nombre}{nota}."
+
+    def _confirmar_abrir(self, args: dict[str, Any]) -> str | None:
+        argumento = str(args.get("argumento") or "").strip()
+        if not argumento:
+            return None
+        candidatas = buscar(self.catalogo, str(args.get("nombre", "")))
+        if not candidatas:
+            return None  # abrir() dira que no la encuentra
+        motivo = riesgo_argumento(candidatas[0], argumento)
+        if motivo is None:
+            return None
+        return f"Voy a abrir {candidatas[0].nombre} con «{argumento}» ({motivo})."
 
     def ventanas(self) -> str:
         if self.plataforma == "win32":
@@ -394,6 +449,7 @@ class Aplicaciones:
                     f"Abro {a.get('nombre')}"
                     + (f" con {a['argumento']}" if a.get("argumento") else "")
                 ),
+                confirmar=self._confirmar_abrir,
                 familia="apps",
             ),
             Herramienta(

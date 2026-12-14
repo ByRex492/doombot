@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import dataclasses
 import difflib
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -211,6 +211,17 @@ class Agente:
             for m in self.conversacion[self._inicio :]
             if isinstance(m, ResultadoHerramienta)
         ]
+
+    def ha_usado(self, familias: Collection[str], *, salvo: Collection[str] = ()) -> bool:
+        """Si en la orden en curso ya ha dado resultado alguna herramienta de esas familias.
+
+        ``salvo``: nombres que no cuentan aunque sean de la familia (abrir una
+        pagina en el navegador del usuario no trae nada de vuelta).
+        """
+        return any(
+            (h := self.herramientas.get(n)) is not None and h.familia in familias and n not in salvo
+            for n in self.usadas()
+        )
 
     # -- interno ----------------------------------------------------------------
     def _prompt(self, tarea: str) -> str | None:

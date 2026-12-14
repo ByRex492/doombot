@@ -32,6 +32,8 @@ class Herramienta:
     confirmar: Callable[[dict[str, Any]], str | None] | None = None
     familia: str = ""
     """``web``, ``apps``, ``ficheros`` o ``terminal``: la esfera de la ventana cambia segun esto."""
+    grupo: str = ""
+    """Con que otras se carga (D-049, ``agent/seleccion.py``). Vacio: el de su familia."""
 
     def espec(self) -> EspecHerramienta:
         return EspecHerramienta(

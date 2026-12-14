@@ -439,7 +439,8 @@ def test_si_groq_rechaza_una_herramienta_inventada_se_reintenta_diciendole_cual_
     assert g.paso(["pulsa el enlace"], [clicar, navegar]).texto == "Hecho."
     aviso = pedidos[1]["messages"][-1]
     assert aviso["role"] == "user"
-    assert "«clickar» no existe" in aviso["content"] and "«clicar»" in aviso["content"]
+    assert "«clickar» no esta entre las que tienes" in aviso["content"]
+    assert "«clicar»" in aviso["content"]
 
 
 def test_un_apartado_vale_para_todas_las_cadenas_que_comparten_el_modelo():

@@ -43,6 +43,8 @@ doombot/
 │   │   └── orders.py    `act` y `flow`
 │   ├── agent/           Agente local: cumple órdenes solo, con herramientas (D-033)
 │   │   ├── bucle.py     Pensar, actuar, observar: confirmación, límites, enmascarado
+│   │   ├── seleccion.py Qué herramientas ve el modelo en cada paso: las de la orden (D-049)
+│   │   ├── banco.py     `python -m doombot banco`: órdenes reales contra los modelos reales
 │   │   ├── herramientas.py  Qué es una herramienta: función + narración + riesgo
 │   │   ├── sistema.py   Ficheros y comandos; qué es "solo lectura" y qué es sensible
 │   │   ├── apps.py      Reconoce, abre y cierra las aplicaciones instaladas
@@ -65,6 +67,7 @@ doombot/
 │   └── files/           Ficheros que el usuario deja en el buzon
 │       └── reader.py    Resuelve la referencia hablada y lo lee como texto
 ├── skills/              Modos de D.O.O.M en formato agentskills.io (D-038)
+├── banco/               Órdenes del banco de pruebas y sus informes (D-049)
 ├── native/doomkit/      Núcleo en Rust, opcional (ver native/README.md)
 ├── obsidian/            El vault en sí (se versiona, ver su README.md)
 └── tests/

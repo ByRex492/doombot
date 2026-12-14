@@ -52,8 +52,9 @@ class LlamadaInvalida(BackendError):
     """El proveedor rechazo una llamada a una herramienta que no se le ofrecio.
 
     Groq valida las llamadas en el servidor: si el modelo se inventa un nombre
-    ("clickar" por "clicar") devuelve un 400 en vez de pasarnos la llamada para
-    que el bucle le diga que no existe. ``nombre`` es lo que intento llamar.
+    ("clickar" por "clicar"), o llama a una que existe pero no estaba cargada
+    en ese paso (D-049), devuelve un 400 en vez de pasarnos la llamada para que
+    el bucle decida. ``nombre`` es lo que intento llamar.
     """
 
     def __init__(self, mensaje: str, nombre: str) -> None:
@@ -90,6 +91,8 @@ class OpenAICompatGenerator:
         self._client = client or httpx.Client(timeout=_TIMEOUT)
         # Inyectable para que los tests no esperen de verdad.
         self._dormir = time.sleep
+        self.ultimo_uso: dict[str, Any] = {}
+        """``usage`` de la ultima respuesta de ``paso``: tokens de entrada y de salida."""
 
     # -- el contrato ---------------------------------------------------------
     @property
@@ -169,11 +172,13 @@ class OpenAICompatGenerator:
             parecida = difflib.get_close_matches(e.nombre, nombres, n=1, cutoff=0.6)
             pista = f" ¿Querias decir «{parecida[0]}»?" if parecida else ""
             aviso = (
-                f"(Aviso del sistema) La herramienta «{e.nombre}» no existe.{pista} Usa solo "
-                f"estas, con su nombre exacto: {', '.join(nombres)}."
+                f"(Aviso del sistema) La herramienta «{e.nombre}» no esta entre las que tienes "
+                f"ahora.{pista} Usa solo estas, con su nombre exacto: {', '.join(nombres)}."
             )
             cuerpo["messages"] = [*cuerpo["messages"], {"role": "user", "content": aviso}]
             datos = self._post(cuerpo)
+        # Lo que dice el proveedor que se ha gastado: lo lee el banco de pruebas.
+        self.ultimo_uso = datos.get("usage") or {}
         mensaje_resp = (datos.get("choices") or [{}])[0].get("message", {})
         texto = _PENSAMIENTO.sub("", str(mensaje_resp.get("content") or "")).strip()
 

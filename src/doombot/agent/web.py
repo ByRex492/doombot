@@ -477,6 +477,7 @@ class Web:
                 requeridos=("url",),
                 narrar=lambda a: f"Navego a {a.get('url')}",
                 familia="web",
+                grupo="navegador",
             ),
             Herramienta(
                 "leer_pagina",
@@ -489,11 +490,12 @@ class Web:
                     f"Busco «{a['buscar']}» en la página" if a.get("buscar") else "Leo la página"
                 ),
                 familia="web",
+                grupo="navegador",
             ),
             Herramienta(
                 "buscar_web",
                 "Busca en internet y devuelve los resultados (titulo, enlace y resumen). "
-                "Empieza por aqui para investigar; despues abre con navegar las fuentes mas "
+                "Empieza por aqui para investigar; despues lee con leer_url las fuentes mas "
                 "fiables. No navegues a la pagina de un buscador.",
                 self.buscar_web,
                 {"consulta": texto("Lo que hay que buscar, como en un buscador.")},
@@ -528,6 +530,7 @@ class Web:
                 narrar=lambda a: f"Pulso «{a.get('objetivo')}»",
                 confirmar=self._confirmar_clic,
                 familia="web",
+                grupo="navegador",
             ),
             Herramienta(
                 "escribir_en_pagina",
@@ -546,6 +549,7 @@ class Web:
                 ),
                 confirmar=self._confirmar_envio,
                 familia="web",
+                grupo="navegador",
             ),
             Herramienta(
                 "volver_atras",
@@ -553,6 +557,7 @@ class Web:
                 self.volver,
                 narrar=lambda a: "Vuelvo atrás",
                 familia="web",
+                grupo="navegador",
             ),
         ]
 

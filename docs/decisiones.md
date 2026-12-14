@@ -2081,3 +2081,83 @@ siguientes.
 - de paso, `test_vision.py` se salta si falta Pillow (extra `vision`), como `test_kokoro.py`. Antes,
   `pytest -m "not hardware"` se paraba al empezar en un equipo sin ese extra;
 - suite: 786 en verde con Pillow, y 764 sin él.
+
+---
+
+## D-049 — Herramientas según la orden, y un banco de pruebas con los modelos de verdad
+
+**Contexto.** 14/12/2026. El usuario retoma el agente y elige mejorar cómo funciona. Medido con el
+agente montado como en la ventana: en cada paso se le reenviaba al modelo la descripción de sus 27
+herramientas, las fuera a usar o no. Son unos 11.800 caracteres (~3.400 tokens), más que el
+propio prompt. Las capas gratuitas limitan los tokens por minuto (Groq, unos 8.000), así que dos
+pasos seguidos ya pasaban del límite, y la cadena (D-034) saltaba de modelo a mitad de una tarea:
+más lento, y otro modelo que puede seguir de otra manera. Además, nadie sabía qué tal lo hace el
+agente con los modelos de verdad: los tests usan modelos de guion.
+
+**Decisión.**
+
+1. **Las herramientas van por grupos.** `Herramienta.grupo`; si no lo tiene, el de su familia.
+   - Siempre: abrir y cerrar apps; buscar, leer páginas y abrir el navegador del usuario; la
+     memoria; consultar a las skills y aprender.
+   - Bajo demanda: ficheros, terminal, taller (trae ficheros y terminal), el navegador propio
+     (pulsar, rellenar), cálculo, gráficas y visión.
+   - Lo que no está en la lista de bajo demanda va siempre: una herramienta nueva no se queda
+     fuera por no haberle puesto grupo.
+2. **Qué se carga en cada orden** (`agent/seleccion.py`):
+   - lo que delatan sus palabras: «fichero», «juego», «15 %», «mira mi pantalla»… Se compara sin
+     tildes, y las pistas son generosas: cargar de más cuesta tokens; de menos, un paso;
+   - lo usado en la orden anterior («ciérrala», «lánzalo otra vez»). Se saca de la conversación y
+     no de un estado aparte, así que retomar otra conversación no arrastra lo de la anterior;
+   - lo que pide el modelo con `usar_herramientas`, cuya descripción dice qué grupos faltan. El
+     prompt le dice que la use antes de decir que no puede;
+   - lo que el modelo llama sin tenerlo cargado, si el proveedor se lo deja pasar: está en la
+     lista blanca, se ejecuta y su grupo se carga.
+3. **La lista blanca y las preguntas no cambian.** El bucle sigue comprobando contra el catálogo
+   entero y preguntando lo mismo. Solo cambia lo que se le enseña al modelo.
+4. `DOOMBOT_AGENT_HERRAMIENTAS=todas` vuelve a mandarlas todas.
+5. **Banco de pruebas** (`python -m doombot banco`, `agent/banco.py`, `banco/ordenes.toml`):
+   - 19 órdenes típicas contra los modelos de `DOOMBOT_MODELOS`, en los dos modos, alternando y
+     con una pausa entre órdenes para no agotar el límite por minuto;
+   - mide acierto, pasos, peticiones y las que fallaron, tokens enviados, cambios de modelo a
+     mitad de orden, preguntas y tiempo. Los tokens son los que dice el proveedor
+     (`ultimo_uso` en `openai_compat.py`); si no los dice, caracteres entre cuatro;
+   - comprueba hechos, no estilo: qué herramientas intentó usar, qué les pasó, qué dijo, si
+     preguntó y qué quedó en el taller;
+   - informe en `banco/resultados/`, para subirlo con git y comparar entre equipos y días;
+   - en un entorno apartado: datos, perfil, taller y **carpeta personal** temporales; las apps y
+     el navegador del usuario solo se apuntan; la pantalla es una escena fija; a toda pregunta
+     se contesta que no. Un `Documentos/importante.txt` tiene que seguir ahí al acabar cada
+     orden: si no, la orden falla, sea cual sea.
+
+**Descartado.**
+- Elegir las herramientas con otro modelo o con *embeddings*: costaría una petición o un modelo
+  más en cada orden para ahorrar tokens.
+- Que el modelo pida desde cero todo lo que necesite: un paso más en casi cada orden.
+- Acortar las descripciones: ahorra menos y puede empeorar cómo las usa. Se puede probar después,
+  midiendo con el banco.
+- En el banco, puntuar la respuesta con otro modelo que haga de juez: más cuota, y un juez que
+  también se equivoca.
+- En el banco, la carpeta personal de verdad: crear un fichero nuevo no pide permiso (D-033), así
+  que «créame un fichero en el escritorio» lo habría escrito en el escritorio del usuario.
+
+**Límites que quedan.**
+- Groq comprueba en su servidor que la herramienta llamada se le ofreció. Si el modelo llama a una
+  sin cargar, se pierde un paso: el aviso le dice cuáles tiene, `usar_herramientas` incluida.
+- Sin comprobar si Gemini o Groq rechazan una conversación con llamadas antiguas a herramientas
+  que ya no se les ofrecen. OpenAI, Anthropic y Ollama no lo comprueban. Las órdenes del banco
+  con `antes` lo destaparían.
+- Las pistas solo entienden español e inglés corrientes.
+- El banco no prueba la voz ni un Windows de verdad. Lee internet de verdad, así que «el tiempo
+  de mañana» puede fallar un día sin que el agente tenga la culpa.
+
+**Verificado** (Linux, sin modelos reales):
+- tokens del primer paso, con prompt, de todas las herramientas a según la orden:
+  - abrir una app o preguntar algo de internet: de ~3.650 a ~1.830 (−50 %);
+  - calcular: −46 %; leer un fichero: −35 %; programar en el taller: −21 %;
+- el banco de punta a punta con un servidor de modelos de mentira, con Groq y Gemini apuntando a
+  él: lanza, cuenta los tokens que devuelve el servidor y escribe el informe. Un «hola, ¿qué
+  tal?» pasó de 4.318 tokens a 2.309;
+- tests nuevos: `test_seleccion.py` (38) y `test_banco.py` (24).
+
+**Sin verificar**: el banco con los modelos de verdad. En esta sesión no hay claves. Es lo
+siguiente.

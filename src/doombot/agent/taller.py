@@ -483,6 +483,7 @@ class Taller:
                 requeridos=("nombre",),
                 narrar=lambda a: f"Creo el proyecto {a.get('nombre')}",
                 familia="ficheros",
+                grupo="taller",
             ),
             Herramienta(
                 "ver_cambios",
@@ -492,6 +493,7 @@ class Taller:
                 {"proyecto": texto("Nombre del proyecto. Vacio: el activo.")},
                 narrar=lambda a: f"Miro los cambios de {a.get('proyecto') or 'este proyecto'}",
                 familia="ficheros",
+                grupo="taller",
             ),
             Herramienta(
                 "deshacer_cambios",
@@ -507,6 +509,7 @@ class Taller:
                     "Lo de ahora queda guardado por si te arrepientes."
                 ),
                 familia="ficheros",
+                grupo="taller",
             ),
             Herramienta(
                 "proceso",
@@ -527,6 +530,7 @@ class Taller:
                 ),
                 confirmar=permiso_proceso,
                 familia="terminal",
+                grupo="taller",
             ),
         ]
 

@@ -144,6 +144,9 @@ class Settings:
     ``auto`` repasa lo que se apoya en algo consultado (paginas, ficheros) o es
     largo; una respuesta como "he abierto la calculadora" no gasta peticion.
     """
+    agent_todas_herramientas: bool = False
+    """Mandar al modelo todas las herramientas en cada paso, en vez de las que encajan con
+    la orden (D-049). ``DOOMBOT_AGENT_HERRAMIENTAS=todas``; por defecto, ``segun_orden``."""
 
     vision: str = ""
     """Modelo que ve (D-047), ``proveedor:modelo``. Vacio = el primer Gemini de la cadena."""
@@ -252,6 +255,8 @@ def settings() -> Settings:
         agent_revisor=os.environ.get("DOOMBOT_AGENT_REVISOR", "si").strip().lower()
         not in ("no", "0", "false", "off"),
         agent_refinar=_modo_refinar(os.environ.get("DOOMBOT_AGENT_REFINAR", "auto")),
+        agent_todas_herramientas=os.environ.get("DOOMBOT_AGENT_HERRAMIENTAS", "").strip().lower()
+        in ("todas", "all"),
         stt=_modo_stt(os.environ.get("DOOMBOT_STT", "auto")),
         vision=os.environ.get("DOOMBOT_VISION", "").strip(),
         taller=tuple(

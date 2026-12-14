@@ -13,7 +13,10 @@ herramienta nueva no pueda saltarselas por olvido:
   devuelve al modelo como resultado para que no insista;
 - **limite de pasos**: un modelo que se enreda no gira para siempre;
 - **contexto acotado**: cada salida se trunca, y las antiguas se enmascaran
-  (capa4-investigacion.md, punto 4).
+  (capa4-investigacion.md, punto 4);
+- **herramientas a demanda**: si hay ``seleccion``, el modelo ve solo las que
+  encajan con la orden (D-049). La lista blanca sigue siendo el catalogo
+  entero, y una llamada a una que no veia pasa por las mismas preguntas.
 
 Y al final, el repaso (D-039): si hay quien lo haga, otro modelo revisa la
 respuesta antes de darla.
@@ -23,13 +26,14 @@ from __future__ import annotations
 
 import dataclasses
 import difflib
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from doombot.agent.herramientas import Herramienta, recortar, truncar
 from doombot.backends.base import (
     BackendError,
+    EspecHerramienta,
     LlamadaHerramienta,
     MensajeAgente,
     PasoModelo,
@@ -59,6 +63,20 @@ class Repasador(Protocol):
     def __call__(
         self, tarea: str, respuesta: str, consultado: Sequence[tuple[str, str]]
     ) -> tuple[str, str]: ...
+
+
+class Selector(Protocol):
+    """Que herramientas ve el modelo en cada paso (``agent/seleccion.py``, D-049)."""
+
+    def nueva_orden(self, orden: str, usadas_antes: Sequence[Herramienta]) -> Collection[str]: ...
+
+    def especs(self, herramientas: Mapping[str, Herramienta]) -> list[EspecHerramienta]: ...
+
+    def propia(self, herramientas: Mapping[str, Herramienta]) -> Herramienta:
+        """La herramienta con la que el modelo pide las que no ve."""
+        ...
+
+    def usada(self, herramienta: Herramienta) -> None: ...
 
 
 NEGADA = (
@@ -103,6 +121,8 @@ class Agente:
         # opinion acompana a la pregunta, y quien decide sigue siendo el usuario.
         self.revisar = revisar
         self.repasar = repasar
+        # Sin selector, el modelo ve todas las herramientas en cada paso.
+        self.seleccion: Selector | None = None
         self._tarea = ""
         # Para interfaces que quieren mas que texto -la esfera de la ventana
         # cambia de modo segun la herramienta-: ("pensando", {"paso": n}) antes
@@ -156,14 +176,15 @@ class Agente:
         self.conversacion.append(tarea)
         inicio = self._inicio = len(self.conversacion)
         informe = Informe(respuesta="")
-        especs = [h.espec() for h in self.herramientas.values()]
         system = self._prompt(tarea)
+        if self.seleccion is not None:
+            self.seleccion.nueva_orden(tarea, self._usadas_antes(inicio))
 
         for n in range(self._max_pasos):
             if self._parar:
                 return self._parado(informe)
             self._avisar("pensando", {"paso": n + 1})
-            paso = self.cerebro.paso(self._vista(), especs, system=system)
+            paso = self.cerebro.paso(self._vista(), self._especs(), system=system)
             self.conversacion.append(paso)
             informe.pasos += 1
 
@@ -224,6 +245,28 @@ class Agente:
         )
 
     # -- interno ----------------------------------------------------------------
+    def _especs(self) -> list[EspecHerramienta]:
+        if self.seleccion is None:
+            return [h.espec() for h in self.herramientas.values()]
+        return self.seleccion.especs(self.herramientas)
+
+    def _catalogo(self) -> dict[str, Herramienta]:
+        """Lo que el modelo puede invocar: sus herramientas, y la de pedir mas si hay selector."""
+        if self.seleccion is None:
+            return self.herramientas
+        propia = self.seleccion.propia(self.herramientas)
+        return {**self.herramientas, propia.nombre: propia}
+
+    def _usadas_antes(self, inicio: int) -> list[Herramienta]:
+        """Las herramientas que dieron resultado en la orden anterior a la de ``inicio``."""
+        previos = self.conversacion[: inicio - 1]
+        desde = max((i for i, m in enumerate(previos) if isinstance(m, str)), default=-1)
+        return [
+            h
+            for m in previos[desde + 1 :]
+            if isinstance(m, ResultadoHerramienta) and (h := self.herramientas.get(m.nombre))
+        ]
+
     def _prompt(self, tarea: str) -> str | None:
         """El prompt de esta orden: el de siempre, mas lo que aporte ``contexto``.
 
@@ -280,16 +323,15 @@ class Agente:
         return texto
 
     def _atender(self, llamada: LlamadaHerramienta, informe: Informe) -> str:
-        herramienta = self.herramientas.get(llamada.nombre)
+        catalogo = self._catalogo()
+        herramienta = catalogo.get(llamada.nombre)
         if herramienta is None:
             # Un nombre casi igual al de una herramienta real ("clickar" por
             # "clicar") es un despiste del modelo, no otra peticion: se usa la
             # que queria y se cuenta.
-            parecidas = difflib.get_close_matches(
-                llamada.nombre, self.herramientas, n=1, cutoff=0.8
-            )
+            parecidas = difflib.get_close_matches(llamada.nombre, catalogo, n=1, cutoff=0.8)
             if parecidas:
-                herramienta = self.herramientas[parecidas[0]]
+                herramienta = catalogo[parecidas[0]]
                 self.narrar(
                     "comentario", f"«{llamada.nombre}» no existe: uso «{herramienta.nombre}»"
                 )
@@ -297,7 +339,7 @@ class Agente:
             self.narrar("error", f"el modelo pidio una herramienta que no existe: {llamada.nombre}")
             return (
                 f"Error: no existe la herramienta {llamada.nombre!r}. "
-                f"Disponibles: {', '.join(sorted(self.herramientas))}."
+                f"Disponibles: {', '.join(sorted(catalogo))}."
             )
 
         argumentos: dict[str, Any] = dict(llamada.argumentos)
@@ -320,6 +362,10 @@ class Agente:
             return NEGADA
 
         accion = herramienta.contar(argumentos)
+        if self.seleccion is not None:
+            # Llamada a una que no se le habia ensenado (el proveedor no lo
+            # comprueba): esta en la lista blanca, y desde ahora la ve.
+            self.seleccion.usada(herramienta)
         self._avisar("herramienta", {"nombre": herramienta.nombre, "familia": herramienta.familia})
         self.narrar("accion", accion)
         informe.acciones.append(accion)

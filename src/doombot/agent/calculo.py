@@ -110,5 +110,6 @@ def herramientas() -> list[Herramienta]:
             {"expresion": texto("La expresion, ej. 'sqrt(3^2 + 4^2); 9.81 * 2.5^2 / 2'.")},
             requeridos=("expresion",),
             narrar=lambda a: f"Calculo {a.get('expresion')}",
+            grupo="calculo",
         )
     ]

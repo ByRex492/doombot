@@ -4,6 +4,7 @@
     python -m doombot chat       modo interactivo, con memoria y ordenes
     python -m doombot agente     agente que actua solo: apps, navegador, ficheros (D-033)
     python -m doombot ventana    la aplicacion: nucleo, registro del agente y chat (D-035)
+    python -m doombot banco      ordenes de prueba contra los modelos reales, con informe (D-049)
     python -m doombot lanzador   crea el acceso en el menu y lo fija en el dock (Linux)
     python -m doombot "pregunta" se la lanza al modelo del perfil activo
     python -m doombot micro         lista los microfonos disponibles
@@ -235,6 +236,11 @@ def main() -> int:
         from doombot.agent.consola import run as run_agente
 
         return run_agente()
+    if args and args[0] in ("banco", "bench"):
+        # Ordenes de verdad contra los modelos de verdad, en un entorno apartado (D-049).
+        from doombot.agent.banco import main as banco
+
+        return banco(args[1:])
     if args and args[0] in ("voz", "voice"):
         # El bucle manos libres: palabra de activacion -> escucha -> LLM -> voz.
         # "voz tecla" dispara pulsando en vez de diciendo la palabra, para

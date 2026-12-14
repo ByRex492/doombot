@@ -65,4 +65,6 @@ consola sin la carpeta actual en la ruta de busqueda, llama a `.\gradlew.bat`, n
 - **No inventar la API de Meta**: antes de usar una clase del SDK, mirar su firma con `javap` en el
   `.aar` de la caché de Gradle, o un ejemplo de `meta-quest/Meta-Spatial-SDK-Samples`.
 - Comentarios, mensajes y docs en español, explicando el porqué (como el resto del repo).
-- Rama `tarea/quest-nativa`. No tocar el código Python desde aquí.
+- Rama `tarea/quest`: junta `tarea/quest-sobremesa` (el código, probado en las gafas) y
+  `tarea/quest-nativa` (la burbuja 3D, aparcada sin compilar en `pendiente-3d/`; ver su README
+  y el final de D-042). No tocar el código Python desde aquí.

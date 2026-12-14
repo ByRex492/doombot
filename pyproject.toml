@@ -27,6 +27,10 @@ dependencies = [
 # necesita descargar el stack de audio entero.
 voice = [
     "faster-whisper>=1.2",
+    # faster-whisper (hasta 1.2.1) abre el audio con av.open(..., metadata_errors=...), y
+    # PyAV 19 quito ese parametro: cada transcripcion fallaba con TypeError. Visto en el
+    # sobremesa el 20/10/2026. Se quita el tope cuando faster-whisper lo arregle.
+    "av>=11,<19",
     "openwakeword>=0.6",
     "fastembed>=0.8",
     "sounddevice>=0.4",
@@ -72,6 +76,16 @@ voice-aec = [
 # paginas en el navegador del usuario sin esto; solo pierde leer y pulsar.
 agent-web = [
     "playwright>=1.45",
+]
+# Los recuerdos del agente y de la ventana (D-043): buscar por significado lo
+# que se le conto. Ya viene en "voice"; aparte para quien solo usa la ventana.
+# El modelo (~220 MB) se descarga solo la primera vez que hace falta.
+memoria = [
+    "fastembed>=0.8",
+]
+# Que vea (D-047): capturar la pantalla y preparar las imagenes para el modelo.
+vision = [
+    "pillow>=10",
 ]
 dev = [
     "pytest>=8.0",

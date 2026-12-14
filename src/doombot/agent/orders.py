@@ -49,8 +49,16 @@ def agente(s: Sesion, m: Match) -> None:
         return
     if _montaje is None:
         try:
+            from doombot.agent.memoria import crear_memoria
+            from doombot.agent.taller import crear_taller
+
             _montaje = montar(
-                narrar=_narrador(s), confirmar=_confirmador(s), cfg=s.cfg, perfil=s.perfil
+                narrar=_narrador(s),
+                confirmar=_confirmador(s),
+                cfg=s.cfg,
+                perfil=s.perfil,
+                memoria=crear_memoria(),
+                taller=crear_taller(s.cfg),
             )
         except ValueError as e:
             s.aviso(str(e))

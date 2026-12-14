@@ -1895,3 +1895,323 @@ ficheros, y la versión del sobremesa es la única que ha funcionado en las gafa
 Para recuperarla: portar la burbuja 3D encima de la versión del sobremesa, compilar y probar en
 las gafas. Se decidió dejarlo para cuando se vuelva a la Quest; el usuario quiso centrarse en el
 agente.
+
+---
+
+## D-043 — Memoria del agente: el perfil del usuario siempre, los recuerdos cuando vienen a cuento
+
+**Contexto.** 15/10/2026. Pedido del usuario: empezar por la memoria, y un perfil que la IA lea
+para saber quién es. Las piezas existían, pero solo para la voz (`chat.py`): `memory/` guarda y
+busca por significado con embeddings, y `obsidian/usuario.md` refleja los hechos de "recuerda que
+yo...". El agente de la ventana, que es donde se usa D.O.O.M a diario, no veía ninguna de las dos.
+Empezaba cada conversación sin saber ni el nombre del usuario.
+
+**Decisión.** Dos memorias distintas, porque se usan de forma distinta (`agent/memoria.py`).
+
+1. **El perfil, en todas las órdenes.**
+   - Va en `obsidian/usuario.md`: el mismo de la voz, que viaja con el repositorio entre equipos y
+     se edita en Obsidian.
+   - Tiene datos (nombre, cómo llamarle, a qué se dedica, dónde vive, idiomas, intereses y cómo
+     quiere las respuestas) como propiedades de Obsidian, el bloque `---` de arriba. Debajo, los
+     hechos sueltos, uno por línea con guion.
+   - Se añade al final del prompt de cada orden, en cualquier modo, recortado a 2.500 caracteres.
+   - Se edita en el panel **Perfil** de la ventana. El agente apunta hechos con
+     `anotar_sobre_usuario`, **siempre con permiso**: va en todos los prompts y sube a GitHub.
+2. **Los recuerdos, solo cuando vienen a cuento.**
+   - Van en `memory.db` (`kind='fact'`), son de cada equipo y no se versionan.
+   - Antes de cada orden se buscan los parecidos (`recall`, umbral 0,35, como la voz). Los que
+     pasan entran en el prompt **de esa orden** y no se quedan en la conversación. El registro los
+     enseña con ◈.
+   - Tres herramientas: `recordar`, `buscar_en_memoria` (sin consulta, lista lo último) y
+     `olvidar_recuerdo` (con permiso, enseñando cuál).
+   - Necesitan fastembed (extra nuevo `memoria`, que ya venía en `voice`). Sin él, el perfil
+     funciona igual y estas herramientas no se ofrecen.
+3. **`recordar` pide permiso solo si en la misma orden se ha leído algo de fuera** (familias `web`,
+   `ficheros`, `terminal`). Es lo que impide que una página se cuele como "algo que me dijo el
+   usuario" y envenene todas las conversaciones siguientes. Sin nada leído, va solo: si no, cada
+   "recuerda que..." sería un diálogo.
+4. **Contraseñas, claves y datos bancarios no se guardan nunca, ni con permiso.** Se detectan
+   claves con prefijo conocido, tarjetas, IBAN y frases como "la contraseña es...". El modelo
+   recibe un error que le dice que lo guarde el usuario en un gestor de contraseñas.
+5. **`usuario.md` manda.** Con dos sitios que editan el perfil, el fichero es la fuente de verdad:
+   - `escribir_perfil` (voz) ya no lo sobrescribe desde la memoria: le **añade** lo nuevo y
+     respeta los datos, el orden y lo borrado;
+   - `sincronizar_perfil` olvida de la memoria lo que ya no está en el fichero, salvo si el fichero
+     no existe;
+   - "olvida eso" tras "recuerda que yo..." lo quita también del fichero;
+   - la voz lee el perfil del fichero, así que también conoce los datos de la ventana.
+6. **Varios hilos sin compartir conexión.** Cada operación abre su conexión a `memory.db`, porque la
+   ventana consulta la memoria mientras el agente trabaja en su hilo. El modelo de embeddings se
+   carga una vez, con cerrojo. Si hay recuerdos, se precarga en segundo plano; mientras carga, una
+   orden va sin recuerdos en vez de esperar.
+
+**Descartado.**
+- **Un solo almacén para todo**:
+  - el perfil en `memory.db` no se podría editar a mano ni viajaría entre equipos;
+  - los recuerdos en el repositorio subirían a GitHub cada dato suelto;
+  - y buscar el nombre del usuario por parecido falla justo cuando la orden no lo menciona.
+- **El perfil en `data_dir()`**, como los proyectos: habría que rellenarlo en cada equipo. A cambio,
+  el panel avisa de que viaja con el repositorio (privado) y no guarda secretos.
+- **Extraer hechos automáticamente tras cada respuesta**, como el resumen de D-040: una petición
+  más por orden con las cuotas gratuitas, y guardaría cosas sin que el usuario lo vea. Mejor que lo
+  proponga el modelo, visible en el registro.
+- **Confirmar siempre `recordar`**: más seguro, pero insoportable. El riesgo real está en lo leído
+  de fuera, y ahí sí se pregunta.
+
+**Verificado.**
+- Tests (`test_memoria_agente.py`, `test_obsidian_vault.py`, `test_ventana.py`):
+  - el perfil y los recuerdos en el prompt de cada orden, y no en la conversación;
+  - la memoria en un modo que no la lista, y la orden que sigue si la memoria falla;
+  - el permiso tras leer una página, y el rechazo de secretos con sus falsos positivos;
+  - las propiedades de Obsidian que no son nuestras, la ida y vuelta, y el puente de la ventana;
+  - la voz: "olvida eso" saca el hecho del fichero, y lee los datos del perfil.
+
+  `conftest.py` aparta también el vault: ningún test toca el `usuario.md` real.
+- Con el modelo real (paraphrase-multilingual-MiniLM-L12-v2):
+  - 4 de 5 preguntas relacionadas recuperan su recuerdo en unos 30 ms;
+  - las que no vienen a cuento no traen nada;
+  - falló "¿puedo entrenar un modelo en el portátil?" frente a "el portátil HP no tiene GPU
+    dedicada", por debajo del umbral. Para eso está `buscar_en_memoria`.
+- De punta a punta con la cadena del usuario:
+  - "me llamo Alejandro, llámame Alex" → pidió permiso y lo apuntó en el perfil;
+  - "recuerda que el examen es el 12" → lo recordó sin preguntar;
+  - en una conversación nueva respondió las dos cosas.
+
+  Aun teniendo el recuerdo delante, el modelo hizo una búsqueda de más: es inofensivo.
+- El panel Perfil, en la demostración.
+
+**Sin verificar**:
+- la ventana real con pywebview;
+- la voz con un `usuario.md` editado desde la ventana en otro equipo y traído con `git pull`.
+
+## D-044 — Personalidad elegida por el usuario, y un prompt que habla como una persona
+
+**Contexto.** 15/10/2026. El usuario quiere un asistente con personalidad y memoria, «humanizado
+lo máximo posible», que entienda lo que se le dice sin palabras clave: «abre Steam» o «steam» a
+secas tienen que funcionar. El prompt del agente era un reglamento («Recibes órdenes escritas y las
+cumples. Normas: …»), y el modelo contestaba como un reglamento: decía «Voy a responder.» antes de
+devolver un saludo.
+
+**Decisión.**
+1. **La personalidad es un texto, en `obsidian/personalidad.md`**, junto al perfil (D-043).
+   - Se parte de un estilo (`agent/personalidad.py`): Compañero (por defecto), J.A.R.V.I.S.,
+     Mentor, Colega gamer o Sobrio. Se retoca a gusto en Perfil > Su personalidad, o a mano en
+     Obsidian.
+   - Al modelo le llega el texto, no el nombre del estilo.
+   - Va en el contexto de cada orden, como el perfil: un cambio se nota en la orden siguiente sin
+     volver a montar el agente.
+2. **El prompt empieza por cómo habla, y después cómo trabaja.**
+   - Cómo habla: natural, sin fórmulas ni listas cuando no hacen falta.
+   - Entiende la intención, no las palabras: «steam», «ponme Steam» y «abre Steam» son lo mismo;
+     «mi juego» o «lo de ayer» se resuelven con la memoria, el taller (D-045) y la conversación.
+   - Pregunta solo si de verdad hay varias opciones.
+   - Narrar antes de actuar solo cuando se van a usar herramientas: «si solo hay que contestar,
+     contesta».
+
+**Descartado.**
+- **Personalidad en el prompt fijo**: obligaría a reiniciar el agente al cambiarla.
+- **Elegir solo entre estilos cerrados**: el usuario quiere ajustar cosas concretas, y un texto
+  editable lo permite sin más código.
+
+**Verificado.**
+- Tests (`test_personalidad.py`): estilos, ida y vuelta del fichero, edición a mano, la ventana, y
+  el cambio que llega a la orden siguiente.
+- Con la cadena real:
+  - «hola, ¿qué tal?» → «¡Hey Alex! Todo bien por aquí…», con el nombre sacado del perfil y sin
+    preámbulo;
+  - «steam» a secas → abrió Steam sin preguntar qué quería.
+
+  La herramienta de abrir aplicaciones era de mentira, para no abrir nada en el equipo del
+  usuario.
+
+## D-045 — El taller: autonomía total en los proyectos de código, con deshacer
+
+**Contexto.** 15/10/2026. El usuario quiere que D.O.O.M le ayude a construir proyectos de código
+(juegos, aplicaciones) «con autonomía total en el PC». Programar a base de «¿puedo escribir este
+fichero?» no se aguanta. Pero quitar las confirmaciones en todo el equipo deja sin defensa ante los
+errores de un modelo gratuito y ante una página que intente colarle órdenes (D-033). El usuario
+aceptó la propuesta: autonomía total dentro de una carpeta de proyectos, y poder deshacer.
+
+**Decisión** (`agent/taller.py`, `agent/procesos.py`, `agent/sistema.py`).
+1. **El taller**: `DOOMBOT_TALLER` (por defecto `~/taller`; admite varias carpetas separadas por
+   comas, y los proyectos nuevos van a la primera). Cada carpeta de primer nivel es un proyecto.
+2. **Dentro, sin preguntar**: escribir, sobrescribir, editar, ejecutar e instalar las
+   dependencias del proyecto. Los comandos del taller tienen 10 minutos en vez de 2.
+3. **Lo que sale del taller se sigue preguntando**, aunque se ejecute dentro:
+   - `sudo` y parecidos, y gestores de paquetes del sistema;
+   - `git push` y publicar paquetes;
+   - `ssh` y conexiones a otra máquina;
+   - `curl … | sh`;
+   - `pip install` fuera de un entorno virtual, y `npm -g`;
+   - `$( )`;
+   - cualquier ruta escrita que caiga fuera del taller (salvo la carpeta temporal);
+   - y los ficheros delicados (`.env`, claves), dentro o fuera.
+4. **Punto de control antes de cada orden.** La primera vez que una orden toca un proyecto, su
+   estado se guarda en un git en la sombra (`data_dir()/taller/<proyecto>.git`, con `--git-dir` y
+   `--work-tree`).
+   - No ensucia el historial ni las ramas del git del proyecto, y funciona en carpetas sin git.
+   - Excluye lo que se regenera: `node_modules`, `.venv`, `build`, cachés de Godot y Unity…
+5. **`deshacer_cambios`** vuelve al último punto distinto del estado actual.
+   - Guarda antes el estado de ahora, así que deshacer también se deshace.
+   - Dice qué ficheros quita o recupera: sin ese dato, el modelo contaba lo que no era.
+   - Se confirma, porque descarta lo que haya ahora.
+6. **Sin git no hay deshacer, y sin deshacer no hay autonomía**: el taller pregunta como el resto
+   del equipo.
+7. **Herramientas de programador**:
+   - `editar_fichero`: cambia un trozo exacto, como el Edit de Claude Code, y respeta los saltos
+     de línea de Windows;
+   - `buscar_texto`: busca dentro de los ficheros, como grep;
+   - `proceso`: lanza, lee, para o lista lo que se queda abierto, como un juego o un servidor;
+   - `crear_proyecto`: carpeta con README y git propio;
+   - `ver_cambios`.
+
+   Los procesos se matan con sus hijos al cerrar D.O.O.M. `editar_fichero` y `buscar_texto`
+   están también fuera del taller, con las confirmaciones de siempre.
+8. **Diario por proyecto** (`.doom/diario.md`, excluido de los puntos de control).
+   - Recoge lo pedido, la respuesta del agente y los ficheros cambiados, sin gastar peticiones.
+   - En cada orden el agente recibe los proyectos del taller (12 como mucho) y lo último del
+     diario del proyecto activo. Así sirve «¿en qué nos quedamos con el juego?».
+
+**Límite honesto.** Un programa escrito en el taller y ejecutado ahí puede hacer lo que quiera en el
+equipo, y eso no se detecta mirando el comando. Contra eso queda que lo leído de fuera son datos y
+no órdenes (D-033). Un sandbox de verdad (contenedores) rompería justo lo que se quiere: juegos con
+GPU y ventanas.
+
+**Descartado.**
+- **Commits en el git del propio proyecto**: llenarían su historial de puntos de control, y no
+  servirían en carpetas sin git.
+- **Autonomía total en todo el equipo**: lo descartó el propio usuario.
+- **Confirmar cada fichero en el taller**: es lo que hacía imposible programar.
+
+**Verificado.**
+- Tests (`test_taller.py`, 39):
+  - deshacer dos veces seguidas, sin tocar `node_modules`, y sin un solo commit en el repo del
+    proyecto;
+  - la tabla de qué comandos van solos y cuáles se preguntan;
+  - el `.env` que se sigue preguntando, y los saltos de Windows;
+  - los procesos lanzados, leídos, parados y cerrados;
+  - un agente que programa sin preguntar y deja diario.
+- Con la cadena real, en un taller temporal: «crea en el taller un proyecto contador que cuente del
+  1 al 5 y pruébalo» → creó, escribió, ejecutó `python3 contador.py` y lo apuntó, sin un solo
+  permiso. «Deshaz lo último» → lo preguntó y lo deshizo.
+
+**Sin verificar**: un proyecto grande (Godot, Unity) y lo que tarda su primer punto de control.
+
+**Windows (16/10).** Las reglas de rutas siguen al sistema donde corre D.O.O.M, no al tipo `Path`.
+Así las de Windows se prueban desde Linux (`Taller(plataforma="win32")`):
+- rutas `C:\` sin distinguir mayúsculas, `%USERPROFILE%` y `..\`;
+- las opciones de cmd.exe (`rmdir /s /q`) no cuentan como rutas;
+- `py -m pip install` fuera de un venv se pregunta, y `.venv\Scripts\pip` no;
+- se preguntan también: `-Verb RunAs`, `takeown`, `icacls`, `setx`, `bcdedit`, `vssadmin`,
+  `wmic`, `net user` y `format c:`;
+- en Windows, el prompt le dice que los comandos van por cmd.exe y que el intérprete es `python`
+  o `py`.
+
+Hay 21 casos de Windows en `test_taller.py`. Sin probar en un Windows de verdad.
+
+## D-046 — La voz en la ventana: se le habla al agente, no a un menú de palabras clave
+
+**Contexto.** 15/10/2026. La voz (D-021 a D-031) vivía solo en `python -m doombot chat`, con
+órdenes por palabras clave: «abre Steam» no era ninguna y acababa en un modelo sin herramientas. La
+ventana, que es donde se usa D.O.O.M, solo se manejaba escribiendo. El usuario lo quiere como
+asistente de voz.
+
+**Decisión** (`ventana/voz.py`, `backends/stt_nube.py`).
+1. **Lo que se oye va al agente, igual que lo escrito.** Se le habla con naturalidad y actúa.
+2. **Tres formas de usarla:**
+   - **Pulsar para hablar**: el botón 🎙 o Ctrl+Espacio. Graba hasta el silencio. El micrófono
+     solo se abre al pulsar.
+   - **Manos libres** (en Sistema): escucha «Hey Jarvis», el modelo preentrenado de D-005, en
+     segundo plano. Decirla mientras habla le corta. Se recuerda entre sesiones.
+   - **Responder hablando**: lo que se pide por voz se contesta por voz, con Kokoro.
+     - Sin código, viñetas ni enlaces leídos en alto: dice que están en pantalla.
+     - Lo largo se corta en una frase.
+     - El agente recibe una nota para contestar como se habla.
+     - «leer también lo escrito» lo hace con todo.
+3. **«Para» o «calla» dicho en voz** corta en vez de mandarse como orden. Si está ocupado con otra
+   orden, lo dice en vez de encolarla.
+4. **Los permisos se contestan hablando**: dice la pregunta, escucha «sí» o «no», y si no lo
+   entiende vuelve a preguntar. Los botones siguen valiendo.
+5. **Quién transcribe** (`DOOMBOT_STT`): `auto` usa Whisper local si está instalado y, si no,
+   Whisper en Groq con la clave del chat. Groq es gratis y tarda menos de un segundo, pero **el
+   audio sale del equipo**; la ventana dice cuál se usa.
+6. **Todo es opcional y se dice qué falta**: sin `sounddevice` no oye, sin Kokoro no habla, y sin
+   `openwakeword` no hay manos libres. Se monta en su propio hilo al abrir la ventana, porque
+   cargar Kokoro tarda.
+7. `Listener` tiene un `parar` para apagar la escucha desde otro hilo. Es el único cambio en
+   `voice/`.
+
+**Descartado.**
+- **Rehacer el modo consola para que pase por el agente**: la ventana ya es el asistente de voz.
+  La consola sigue como estaba, con sus palabras clave.
+- **Transcribir siempre en la nube**: en el sobremesa hay Whisper con GPU, y el audio no tiene por
+  qué salir.
+
+**Verificado.** Tests (`test_voz_ventana.py`, 20) con micrófono, transcriptor y altavoz falsos:
+- pulsar para hablar, el silencio, y manos libres con la palabra y con el botón;
+- el texto para la voz, y el transcriptor de Groq contra un servidor falso;
+- la elección de transcriptor;
+- una orden hablada que se contesta hablando y una escrita que no;
+- «para», el permiso contestado hablando y la orden en curso.
+
+La interfaz se ha comprobado en la demostración: botón, estados del núcleo, Sistema y personalidad.
+
+**Sin verificar — nada de audio real**: el portátil no tiene instalado el stack de voz, y el
+micrófono no se ha abierto con el usuario delante. Falta probar en el sobremesa:
+- el micrófono y Whisper con GPU;
+- Kokoro hablando en la ventana;
+- «Hey Jarvis» con la voz de D.O.O.M sonando: la propia voz podría dispararla;
+- contestar un permiso hablando.
+
+## D-047 — Que vea: tu pantalla cuando se lo pides, y las imágenes que le das
+
+**Contexto.** 16/10/2026. Para construir juegos y aplicaciones con D.O.O.M hace falta poder
+enseñarle cosas: «mira mi pantalla, ¿qué falla en este error?», «mira mi juego, el personaje se
+sale». Hasta ahora solo leía texto.
+
+**Decisión** (`backends/vision.py`, `agent/vision.py`).
+1. **Un modelo que ve, aparte de la cadena** (D-034). No todos sus modelos ven, y mandar una
+   imagen a uno que no ve da un error o una respuesta inventada.
+   - Se usa el primer Gemini de `DOOMBOT_MODELOS`, que ve bien y tiene capa gratuita.
+     `DOOMBOT_VISION=proveedor:modelo` elige otro de groq, gemini, nvidia u openrouter.
+   - Habla el formato de imágenes de la API compatible con OpenAI: `image_url` con la imagen en
+     base64.
+2. **Dos herramientas**:
+   - `mirar_pantalla(pregunta)`: captura toda la pantalla con Pillow (nativo en Windows y X11; en
+     Wayland, con sus capturadores).
+   - `mirar_imagen(ruta, pregunta)`: abre una imagen guardada.
+
+   La imagen se reduce a 1.568 px por el lado mayor y se manda en JPEG. El modelo recibe la
+   pregunta del usuario y la orden de copiar literal el texto que importe (errores, código).
+   Con esa descripción, el agente sigue como con cualquier dato.
+3. **Solo mira cuando se lo piden.** Nada de capturas por iniciativa propia ni en segundo plano.
+   Si en la misma orden ya ha leído algo de fuera, pregunta antes de capturar: así una página no
+   puede pedirle que mande tu pantalla. Lo visto cuenta también como «de fuera» para la memoria
+   (D-043), y el texto de una captura no se obedece.
+4. **La ventana de D.O.O.M se minimiza** mientras captura, para que se vea lo de detrás y no el
+   chat.
+5. **Imágenes en el chat**: pegar (Ctrl+V) o arrastrar una imagen la guarda en el buzón
+   (`entrada/imagenes/`) y añade `[imagen: ruta]` a la orden. El agente la mira con
+   `mirar_imagen`.
+6. Pillow va en el extra nuevo `vision`, aunque ya llega con `voice` y `memoria`. Sin Pillow o sin
+   modelo, la ventana dice por qué no ve (Sistema > Vista).
+
+**Descartado.**
+- **Mirar la pantalla en segundo plano**, o cada cierto tiempo: mandaría a la nube lo que el
+  usuario no ha decidido enseñar.
+- **Capturar solo una ventana concreta**: depende de cada sistema y de Wayland. Queda para más
+  adelante si hace falta; por ahora, toda la pantalla con D.O.O.M apartado.
+
+**Verificado.**
+- Tests (`test_vision.py`, 20), sin capturas ni red:
+  - preparar la imagen y apartar la ventana;
+  - errores al capturar, y ficheros que no son imágenes;
+  - el formato de la petición y los errores del modelo;
+  - la elección de modelo;
+  - un agente que mira cuando se le pide, y que pregunta si una página se lo pide;
+  - las imágenes pegadas en la ventana.
+- **Con la clave real**, sobre una imagen generada con un error de Python, no sobre una captura:
+  `gemini-3.5-flash-lite` respondió en 3,3 s con el error literal y la línea 12.
+
+**Sin verificar**: la captura de pantalla real, y minimizar y restaurar la ventana. No se capturó
+la pantalla con el usuario delante.

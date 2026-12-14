@@ -81,6 +81,7 @@ extras se combinan según lo que necesites (ver `pyproject.toml`):
 | `voice-aec` | Cancelación de eco + VAD | Barge-in: cortar a D.O.O.M hablándole encima (D-027) |
 | `hud` | `pywebview`, `websockets` | La ventana del HUD (D-016, D-022) |
 | `agent-web` | `playwright` | El navegador propio del agente (D-033); después, `python -m playwright install chromium` |
+| `memoria` | `fastembed` | Los recuerdos del agente: busca por significado lo que le contaste (D-043). Ya viene en `voice` |
 
 Requiere **Python 3.12** exacto. Ni 3.13 ni 3.14: el stack de audio e IA no
 publica wheels para esas versiones.
@@ -340,6 +341,43 @@ decidió en las demás. Por ejemplo, en una se diseña una app y en otra se
 genera su pantalla de inicio con ese diseño. En el menú ⋯ del proyecto,
 "Proyecto: instrucciones y memoria" deja escribir las instrucciones y ver o
 borrar lo apuntado.
+
+**Perfil y memoria.** En **Perfil**, en la cabecera, le dices quién eres: cómo
+te llamas y cómo quieres que te llame, a qué te dedicas, dónde vives, idiomas,
+intereses y cómo quieres que te responda, además de datos sueltos. Lo lee en
+cada orden, en cualquier modo (D-043). Cuando le cuentas algo duradero de ti,
+te pide permiso para apuntarlo ahí. Se guarda en `obsidian/usuario.md`, el
+mismo que usa la voz: viaja con el repositorio entre equipos y se puede editar
+en Obsidian. Aparte están los **recuerdos** ("recuerda que el examen es el 12"):
+datos que busca por significado y que solo le llegan cuando vienen a cuento
+(en el registro, con ◈). Son de cada equipo, se ven y se borran en el mismo
+panel, y necesitan el extra `memoria`. Las contraseñas, claves y datos
+bancarios no los guarda nunca.
+
+**Personalidad.** En el mismo panel, *Su personalidad*: se elige un estilo (Compañero,
+J.A.R.V.I.S., Mentor, Colega gamer, Sobrio) y se retoca a gusto; se guarda en
+`obsidian/personalidad.md` y se nota desde la orden siguiente (D-044). Se le habla con
+naturalidad: «steam», «ponme Steam» o «abre Steam» son lo mismo, y «mi juego» o «lo de ayer» los
+resuelve con su memoria y el taller.
+
+**El taller.** Los proyectos de código van en `~/taller` (`DOOMBOT_TALLER`). Ahí D.O.O.M trabaja
+con autonomía total: crea, edita, borra, ejecuta e instala lo que el proyecto necesite sin pedir
+permiso (D-045). Antes de cada orden guarda un punto de control, y «deshaz lo último» vuelve atrás
+(y también se puede deshacer). Lo que sale del taller —`sudo`, instalar en el sistema, `git push`,
+rutas de fuera— lo sigue preguntando. Puede dejar en marcha el juego o el servidor y leer sus
+errores, y lleva un diario por proyecto (`.doom/diario.md`) para retomar donde lo dejasteis.
+
+**Voz.** El botón 🎙 junto a *Ejecutar* (o Ctrl+Espacio) graba hasta que te callas y le manda la
+orden. En *Sistema*, **Manos libres** escucha «Hey Jarvis» sin tocar nada. Lo que le pides
+hablando te lo contesta hablando (sin leer código ni enlaces); «para» le corta, y los permisos se
+contestan con un «sí» o un «no» (D-046). Necesita los extras `voice` y `voice-tts`; sin Whisper
+local transcribe en Groq con tu clave (`DOOMBOT_STT`), y entonces el audio sale del equipo.
+
+**Que vea.** Pídele «mira mi pantalla» (o «mira mi juego, ¿por qué se sale el personaje?») y
+captura la pantalla, apartando su propia ventana, para que un modelo con visión la mire; o pega o
+arrastra una imagen al chat (D-047). Solo mira cuando se lo pides. Usa el primer Gemini de tu
+cadena (`DOOMBOT_VISION` elige otro) y necesita el extra `vision`; la imagen sale hacia ese
+proveedor.
 
 Antes de darte una respuesta que se apoya en páginas o ficheros, otro modelo
 de la lista la repasa: comprueba los datos contra lo consultado y las fuentes

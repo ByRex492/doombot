@@ -29,6 +29,7 @@ import queue
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Any
 
 from doombot.backends.base import BackendError
@@ -68,17 +69,47 @@ _RESUMIR = (
 )
 
 
+_NOTA_VOZ = (
+    "Te ha hablado por voz y vas a contestar en voz alta: responde corto y como se habla, sin "
+    "listas, tablas ni enlaces. Si hay codigo o datos largos, dejalos en la respuesta y dile "
+    "que los tiene en pantalla. Lo que oyes viene de un transcriptor: si una palabra no encaja, "
+    "piensa que quiso decir."
+)
+
 # Lo que se guarda de una conversacion para volver a pintarla al abrirla: lo
 # que se ve en el registro. Los cambios de estado del nucleo no hacen falta.
 _PERSISTIBLES = frozenset({
     "comentario", "herramienta", "accion", "resultado", "error", "aviso", "permiso", "permiso_fin",
-    "respuesta", "fallo", "visual",
+    "respuesta", "fallo", "visual", "memoria",
 })  # fmt: skip
 
 
 class Puente:
-    def __init__(self, montar: Callable[..., Any] | None = None, historial: Any = None) -> None:
+    def __init__(
+        self,
+        montar: Callable[..., Any] | None = None,
+        historial: Any = None,
+        memoria: Any = None,
+        taller: Any = None,
+        voz: Any = None,
+        ojos: Any = None,
+    ) -> None:
         self._montar = montar
+        # El perfil y los recuerdos (D-043): los usa el agente en cada orden y
+        # los edita la ventana, tambien antes de que haya agente (sin claves).
+        self._memoria_inyectada = memoria
+        self._taller_inyectado = taller
+        # Los ojos (D-047): None hasta montar; (ojos, motivo) despues.
+        self._ojos_inyectados = ojos
+        self._motivo_ojos = ""
+        # La voz (D-046): se monta aparte, en su hilo, porque cargar Kokoro tarda.
+        self._voz: Any = voz
+        self._voz_preparada = threading.Event()
+        if voz is not None:
+            self._voz_preparada.set()
+        self._voz_pedida = False
+        self._por_voz = False
+        """La orden en curso llego hablando: se contesta hablando."""
         # La conversacion abierta (None = una nueva, que se crea al primer
         # mensaje) y la carpeta donde ira esa nueva. Ver ventana/historial.py.
         self._historial_inyectado = historial
@@ -89,6 +120,9 @@ class Puente:
         self._hilo = ThreadPoolExecutor(max_workers=1, thread_name_prefix="agente")
         self._ocupado = threading.Event()
         self._ids = itertools.count(1)
+        self._cola_ui: queue.Queue[str | None] = queue.Queue()
+        self._hilo_ui: threading.Thread | None = None
+        self._lock_ui = threading.Lock()
         self._permisos: dict[int, queue.Queue[bool]] = {}
         self._cerrado = False
         self._desfasado = False
@@ -99,6 +133,7 @@ class Puente:
     # -- llamadas desde la ventana --------------------------------------------------
     def iniciar(self) -> dict[str, Any]:
         """Monta el agente (en su hilo) y dice con que cerebro se ha quedado."""
+        self._preparar_voz()
         return self._hilo.submit(self._montar_agente).result()
 
     def enviar(self, texto: str) -> dict[str, Any]:
@@ -238,6 +273,198 @@ class Puente:
             self._conv["carpeta"] = ""
             self._reactivar_proyecto()
         return resultado
+
+    # -- voz (D-046) --------------------------------------------------------------
+    def _preparar_voz(self) -> None:
+        if self._voz_pedida or self._voz_preparada.is_set():
+            return
+        self._voz_pedida = True
+
+        def preparar() -> None:
+            from doombot.ventana.voz import crear_voz
+
+            try:
+                self._voz = crear_voz(self._emitir, self._al_oir)
+            except Exception as e:  # noqa: BLE001 - sin voz, la ventana sigue igual
+                self._emitir("voz", estado="reposo", aviso=f"Sin voz: {e}")
+                return
+            finally:
+                self._voz_preparada.set()
+            from doombot.ventana import preferencias
+
+            if preferencias.leer().get("manos_libres"):
+                self._voz.manos_libres(True)
+
+        threading.Thread(target=preparar, name="voz-preparar", daemon=True).start()
+
+    def voz(self) -> dict[str, Any]:
+        if not self._voz_preparada.is_set():
+            return {"cargando": True}
+        if self._voz is None:
+            return {"entrada": False, "salida": False, "manos_libres": False, "motivos": {}}
+        return self._voz.estado()
+
+    def hablar(self) -> dict[str, Any]:
+        """El boton del microfono: escucha una orden."""
+        if self._voz is None or not self._voz.entrada:
+            return {"ok": False, "error": "No hay entrada de voz en este equipo."}
+        return {"ok": self._voz.escuchar()}
+
+    def manos_libres(self, activar: bool) -> dict[str, Any]:
+        if self._voz is None:
+            return {"entrada": False}
+        return self._voz.manos_libres(bool(activar))
+
+    def callar(self) -> None:
+        if self._voz is not None:
+            self._voz.callar()
+
+    def _al_oir(self, texto: str) -> None:
+        """Lo que se ha dicho: una respuesta a un permiso, "para", o una orden. Hilo de la voz."""
+        from doombot.phrases.matcher import es_afirmacion, normalize
+        from doombot.ventana.voz import NEGACION, PARAR
+
+        dicho = normalize(texto)
+        if self._permisos:
+            id_ = max(self._permisos)
+            if es_afirmacion(texto):
+                self.responder(id_, True)
+            elif dicho in NEGACION or dicho.startswith("no ") or dicho in PARAR:
+                self.responder(id_, False)
+            else:
+                self._emitir("aviso", texto=f"No te he entendido («{texto}»): dime sí o no.")
+                if self._voz is not None:
+                    self._voz.preguntar("No te he entendido.")
+            return
+        if dicho in PARAR:
+            self.callar()
+            self.parar()
+            return
+        if self._ocupado.is_set():
+            self._emitir("aviso", texto="Sigo con lo anterior. Dime «para» si quieres que lo deje.")
+            return
+        self._emitir("oido", texto=texto)
+        self._por_voz = True
+        resultado = self.enviar(texto)
+        if not resultado.get("ok"):
+            self._por_voz = False
+            if resultado.get("error"):
+                self._emitir("fallo", texto=resultado["error"])
+
+    def _responder_en_voz(self, texto: str) -> None:
+        from doombot.ventana import preferencias
+
+        if self._voz is None or not self._voz.salida:
+            return
+        if self._por_voz or preferencias.leer().get("voz_siempre"):
+            self._voz.decir(texto)
+
+    # -- perfil y memoria (D-043) --------------------------------------------------
+    # Cada operacion de la memoria abre su propia conexion: estas llamadas llegan
+    # en los hilos de pywebview y no tienen que esperar a que acabe una orden.
+    @property
+    def _memoria(self) -> Any:
+        if self._memoria_inyectada is None:
+            from doombot.agent.memoria import crear_memoria
+
+            self._memoria_inyectada = crear_memoria()
+        return self._memoria_inyectada
+
+    @property
+    def _taller(self) -> Any:
+        if self._taller_inyectado is None:
+            from doombot.agent.taller import crear_taller
+
+            self._taller_inyectado = crear_taller()
+        return self._taller_inyectado
+
+    def taller(self) -> dict[str, Any]:
+        return self._taller.info()
+
+    # -- vision (D-047) -----------------------------------------------------------
+    def _ojos(self) -> Any:
+        if self._ojos_inyectados is None:
+            from doombot.agent.vision import crear_ojos
+
+            ojos, self._motivo_ojos = crear_ojos(ocultar=self._apartar_ventana)
+            self._ojos_inyectados = ojos or False  # False: ya se miro y no hay
+        return self._ojos_inyectados or None
+
+    @contextlib.contextmanager
+    def _apartar_ventana(self) -> Any:
+        """Minimiza la ventana mientras se captura la pantalla: que se vea lo de detras."""
+        import time
+
+        ventana = self._ventana
+        if ventana is None:
+            yield
+            return
+        with contextlib.suppress(Exception):
+            ventana.minimize()
+        time.sleep(0.6)  # lo que tarda el escritorio en redibujar lo de detras
+        try:
+            yield
+        finally:
+            with contextlib.suppress(Exception):
+                ventana.restore()
+
+    def adjuntar_imagen(self, nombre: str, datos: str) -> dict[str, Any]:
+        """Una imagen pegada o arrastrada al chat: se guarda en el buzon y se dice su ruta."""
+        import base64
+        import binascii
+        import re
+        from datetime import datetime
+
+        from doombot.paths import inbox_dir
+
+        extension = Path(str(nombre or "")).suffix.lower() or ".png"
+        if extension not in {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}:
+            return {"ok": False, "error": "Solo imágenes (png, jpg, webp, gif o bmp)."}
+        try:
+            contenido = base64.b64decode(str(datos or ""), validate=True)
+        except (binascii.Error, ValueError):
+            return {"ok": False, "error": "No he podido leer la imagen."}
+        if not contenido or len(contenido) > 15 * 1024 * 1024:
+            return {"ok": False, "error": "La imagen está vacía o pesa más de 15 MB."}
+        base = re.sub(r"[^\w.-]+", "-", Path(str(nombre)).stem)[:40] or "imagen"
+        carpeta = inbox_dir() / "imagenes"
+        carpeta.mkdir(parents=True, exist_ok=True)
+        ruta = carpeta / f"{datetime.now():%Y%m%d-%H%M%S}-{base}{extension}"
+        ruta.write_bytes(contenido)
+        return {"ok": True, "ruta": str(ruta)}
+
+    def perfil(self) -> dict[str, Any]:
+        return {
+            **self._memoria.perfil(),
+            "memoria": self._memoria.estado(),
+            "personalidad": self._memoria.personalidad(),
+        }
+
+    def guardar_personalidad(self, base: str, texto: str) -> dict[str, Any]:
+        return self._historial_op(lambda: self._memoria.guardar_personalidad(base, texto))
+
+    def guardar_perfil(self, campos: dict[str, Any]) -> dict[str, Any]:
+        return self._historial_op(lambda: self._memoria.guardar_datos(dict(campos or {})))
+
+    def anotar_perfil(self, hecho: str) -> dict[str, Any]:
+        return self._historial_op(lambda: self._memoria.anotar_perfil(str(hecho)))
+
+    def quitar_del_perfil(self, indice: int) -> dict[str, Any]:
+        return self._historial_op(lambda: self._memoria.quitar_del_perfil(int(indice)))
+
+    def recuerdos(self, consulta: str = "") -> dict[str, Any]:
+        """``lista``: los recuerdos que encajan; ``recuerdos``: cuantos hay en total."""
+        try:
+            lista = self._memoria.lista(str(consulta or ""))
+        except Exception as e:  # noqa: BLE001 - la base no abre o el modelo no carga
+            return {"lista": [], **self._memoria.estado(), "error": str(e)}
+        return {"lista": lista, **self._memoria.estado()}
+
+    def olvidar_recuerdo(self, id_: int) -> dict[str, Any]:
+        try:
+            return {"ok": self._memoria.borrar(int(id_))}
+        except Exception as e:  # noqa: BLE001 - igual que arriba
+            return {"ok": False, "error": str(e)}
 
     # -- proyectos (D-040) --------------------------------------------------------
     def proyecto(self, nombre: str) -> dict[str, Any]:
@@ -395,7 +622,11 @@ class Puente:
         # Sin ventana a la que pintar: si el hilo del agente intentara
         # evaluate_js ahora, esperaria a un bucle de GTK que ya no atiende.
         self._ventana = None
+        self._cola_ui.put(None)
         self.parar()
+        if self._voz is not None:
+            with contextlib.suppress(Exception):
+                self._voz.cerrar()
         if self._montaje is not None:
             # Unos segundos para cerrar el navegador propio. Si el agente sigue
             # dentro de una peticion a un modelo, no se le espera: el proceso
@@ -424,10 +655,14 @@ class Puente:
                     narrar=self._narrar,
                     confirmar=self._confirmar,
                     pantalla=lambda datos: self._emitir("visual", **datos),
+                    memoria=self._memoria,
+                    taller=self._taller,
+                    ojos=self._ojos(),
                 )
             except ValueError as e:
                 return {"ok": False, "error": str(e)}
             self._montaje.agente.observar = lambda evento, datos: self._emitir(evento, **datos)
+            self._con_nota_de_voz()
             self._activar_proyecto()
 
         cerebro = self._montaje.agente.cerebro
@@ -443,8 +678,28 @@ class Puente:
             "herramientas": len(self._montaje.agente.herramientas),
             "revisor": self._montaje.agente.revisar is not None,
             "repaso": getattr(self._montaje.agente.repasar, "modo", "no"),
+            "memoria": self._memoria.estado(),
+            "taller": self._taller.info(),
+            "vision": {
+                "activa": self._ojos() is not None,
+                "modelo": self._ojos().modelo if self._ojos() is not None else "",
+                "motivo": self._motivo_ojos,
+            },
             **self.modos(),
         }
+
+    def _con_nota_de_voz(self) -> None:
+        """Si la orden llega hablando, que conteste como se habla (D-046)."""
+        agente = self._montaje.agente
+        previo = agente.contexto
+
+        def contexto(tarea: str) -> str:
+            partes = [previo(tarea) if previo is not None else ""]
+            if self._por_voz:
+                partes.append(_NOTA_VOZ)
+            return "\n\n".join(p for p in partes if p)
+
+        agente.contexto = contexto
 
     def _ejecutar(self, texto: str) -> None:
         antes = len(self._montaje.abiertas())
@@ -462,9 +717,11 @@ class Puente:
                 completo=informe.completo,
                 abiertas=self._montaje.abiertas()[antes:],
             )
+            self._responder_en_voz(informe.respuesta)
             if informe.completo:
                 self._resumir(texto, informe.respuesta)
         finally:
+            self._por_voz = False
             self._guardar_conversacion()
             self._ocupado.clear()
             self._emitir("estado", estado="reposo")
@@ -498,6 +755,8 @@ class Puente:
         # ventana la pinta aparte, debajo.
         pregunta, _, opinion = pregunta.partition("\n      Segunda opinion: ")
         self._emitir("permiso", id=id_, pregunta=pregunta.strip(), opinion=opinion.strip())
+        if self._por_voz and self._voz is not None:
+            self._voz.preguntar(pregunta.strip())  # se contesta "si" o "no" hablando
         decision = False
         try:
             decision = cola.get(timeout=_ESPERA_PERMISO)
@@ -509,11 +768,35 @@ class Puente:
             self._emitir("permiso_fin", id=id_, si=decision)
 
     def _emitir(self, tipo: str, **datos: Any) -> None:
+        """Cuenta algo a la ventana sin esperarla.
+
+        ``evaluate_js`` de pywebview espera, sin limite, a que la pagina confirme
+        que lo ha ejecutado. Si la ventana esta minimizada o atascada, quien
+        llamaba se quedaba parado con ella: el agente dejaba de trabajar a
+        mitad de una orden (se vio al mirar la pantalla, D-047). Ahora los
+        eventos van a una cola que vacia un hilo propio, en orden.
+        """
         if tipo in _PERSISTIBLES and self._conv is not None:
             self._conv["registro"].append({"tipo": tipo, **datos})
         if self._ventana is None:
             return
         carga = json.dumps({"tipo": tipo, **datos})
-        # Si la ventana se esta cerrando, no hay a quien contarselo.
-        with contextlib.suppress(Exception):
-            self._ventana.evaluate_js(f"window.DOOM && DOOM.evento({carga})")
+        self._cola_ui.put(f"window.DOOM && DOOM.evento({carga})")
+        with self._lock_ui:
+            if self._hilo_ui is None or not self._hilo_ui.is_alive():
+                self._hilo_ui = threading.Thread(
+                    target=self._repartir, name="ventana-eventos", daemon=True
+                )
+                self._hilo_ui.start()
+
+    def _repartir(self) -> None:
+        while True:
+            js = self._cola_ui.get()
+            if js is None:
+                return
+            ventana = self._ventana
+            if ventana is None:
+                continue
+            # Si la ventana se esta cerrando, no hay a quien contarselo.
+            with contextlib.suppress(Exception):
+                ventana.evaluate_js(js)

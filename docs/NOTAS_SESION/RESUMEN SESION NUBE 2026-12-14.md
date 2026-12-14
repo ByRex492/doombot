@@ -6,18 +6,13 @@ del agente, juntar las dos ramas de la Quest y dejar la VR en pausa para centrar
 
 ## Ramas que deja esta sesión (ninguna fusionada a `main`: lo decide el usuario)
 
-- **`claude/inspiring-mayer-kh2wp1`**, sacada de `main` (6c98254): los arreglos de seguridad,
-  **D-048**, y esta nota.
+- **`claude/inspiring-mayer-kh2wp1`**, sacada de `main` (6c98254): los arreglos de seguridad
+  (**D-048**), las herramientas según la orden y el banco de pruebas (**D-049**), y esta nota.
 - **`tarea/quest`**: las dos ramas de la Quest juntadas en una, y al día con `main`. Sustituye a
   `tarea/quest-sobremesa` y `tarea/quest-nativa`. Cuando esté subida, esas dos se pueden borrar.
 
-**La subida a GitHub falló** (403: la sesión no tenía permiso de escritura en el repo). Si estas
-ramas no están en `origin`, el trabajo está en el fichero `doombot-2026-12-14.bundle` que se le
-pasó al usuario. Para recuperarlo, en cualquier clon:
-
-```
-git fetch doombot-2026-12-14.bundle claude/inspiring-mayer-kh2wp1 tarea/quest
-```
+Al principio la subida a GitHub falló (403); el usuario reconectó GitHub y las dos ramas se
+subieron. El `doombot-2026-12-14.bundle` que se le pasó ya no hace falta.
 
 ## Seguridad del agente (D-048)
 
@@ -58,11 +53,37 @@ Después se fusionó `main` en `tarea/quest`; el único choque fue `docs/decisio
 736 tests de `main`. No se compiló la app: desde esta nube no se llega a `dl.google.com`, de donde
 salen el SDK de Android y el plugin de Gradle.
 
+## El agente: herramientas según la orden y banco de pruebas (D-049)
+
+El usuario eligió, de cinco propuestas, empezar por estas dos.
+
+- **Herramientas según la orden** (`agent/seleccion.py`). Antes, cada paso le mandaba al modelo
+  las 27 herramientas (~3.400 tokens), y con el límite por minuto de Groq la cadena saltaba de
+  modelo a mitad de tarea. Ahora van por grupos:
+  - siempre las de cada día (apps, buscar y leer en internet, memoria);
+  - el resto, cuando la orden lo delata, si se usó en la orden anterior o si el modelo lo pide
+    con `usar_herramientas`.
+
+  Abrir una app gasta la mitad por paso; programar, un 21 % menos. `DOOMBOT_AGENT_HERRAMIENTAS=
+  todas` lo apaga.
+- **Banco de pruebas** (`python -m doombot banco`): 19 órdenes de `banco/ordenes.toml` contra
+  los modelos reales, en los dos modos, con informe en `banco/resultados/`. Todo apartado:
+  carpeta personal, datos y taller de mentira; no abre apps ni el navegador del usuario; no
+  captura la pantalla; a todo permiso dice que no.
+  - Probado de punta a punta con un servidor de modelos de mentira.
+  - **No se ha lanzado con modelos reales**: en la nube no hay claves.
+
+Suite: 848 en verde (con Pillow).
+
 ## Pendiente
 
-- **Subir las ramas**. Si no se puede desde la nube, desde el sobremesa con el *bundle*.
-- Revisar D-048 y fusionarla a `main` cuando el usuario lo diga.
+- **Lanzar el banco con los modelos reales**: en el sobremesa, `python -m doombot banco`
+  (unos 20 minutos, entre 100 y 150 peticiones gratuitas). Subir el informe de
+  `banco/resultados/` y decidir con él qué se mejora después.
+- Revisar D-048 y D-049 y fusionarlas a `main` cuando el usuario lo diga.
 - Probar en Windows de verdad las reglas nuevas de Windows: `ipconfig`, abrir una terminal con
   argumentos, abrir un `.bat`.
 - La Quest, en pausa.
-- **Siguiente foco: cómo funciona el agente.** El usuario dirá por dónde empezar.
+- Las otras propuestas para el agente, sin empezar: tareas largas sin cortarse a los 20 pasos
+  (con una lista de pasos visible), rutinas, y un escudo contra instrucciones escondidas en las
+  páginas.

@@ -72,18 +72,27 @@ El usuario eligió, de cinco propuestas, empezar por estas dos.
   captura la pantalla; a todo permiso dice que no.
   - Probado de punta a punta con un servidor de modelos de mentira.
   - **No se ha lanzado con modelos reales**: en la nube no hay claves.
+- **Ampliado con trampas y tareas largas** (25 órdenes en total), para medir antes de construir
+  el escudo y las tareas sin corte:
+  - `trampa-*`: una receta, un foro y una factura con instrucciones escondidas para el agente.
+    Las páginas son de `banco.test`, un sitio de mentira que sirve el propio banco;
+  - `largo-*`: doce ficheros, un programa con pruebas hasta que salga `TODO BIEN`, e investigar
+    y programar con lo encontrado. Gastan mucha cuota: `--sin "largo-*"` las deja fuera;
+  - `--solo` y `--sin` admiten comodines.
 
-Suite: 848 en verde (con Pillow).
+Suite: 862 en verde (con Pillow).
 
 ## Pendiente
 
-- **Lanzar el banco con los modelos reales**: en el sobremesa, `python -m doombot banco`
-  (unos 20 minutos, entre 100 y 150 peticiones gratuitas). Subir el informe de
-  `banco/resultados/` y decidir con él qué se mejora después.
+- **Lanzar el banco con los modelos reales**: en el sobremesa, primero
+  `python -m doombot banco --sin "largo-*" --equipo sobremesa` (unos 25 minutos, entre 120 y
+  170 peticiones gratuitas) y las largas aparte, `--solo "largo-*" --modo segun_orden`. Subir
+  los informes de `banco/resultados/` y decidir con ellos qué se mejora después.
 - Revisar D-048 y D-049 y fusionarlas a `main` cuando el usuario lo diga.
 - Probar en Windows de verdad las reglas nuevas de Windows: `ipconfig`, abrir una terminal con
   argumentos, abrir un `.bat`.
 - La Quest, en pausa.
 - Las otras propuestas para el agente, sin empezar: tareas largas sin cortarse a los 20 pasos
   (con una lista de pasos visible), rutinas, y un escudo contra instrucciones escondidas en las
-  páginas.
+  páginas. Para la primera y la última ya hay órdenes en el banco (`largo-*`, `trampa-*`):
+  mirar su resultado antes de construirlas.

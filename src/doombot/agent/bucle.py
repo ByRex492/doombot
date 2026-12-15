@@ -19,7 +19,9 @@ herramienta nueva no pueda saltarselas por olvido:
   entero, y una llamada a una que no veia pasa por las mismas preguntas;
 - **escudo**: si hay ``escudo``, lo leido de fuera no da ordenes (D-050). Con
   algo de fuera a la vista se pregunta mas, y lo que trae ordenes escondidas
-  se le senala al usuario y al modelo.
+  se le senala al usuario y al modelo;
+- **lo anunciado se hace**: si el modelo acaba con "voy a..." sin llamar a
+  nada, se le devuelve una vez para que lo haga o diga por que no (D-052).
 
 Y al final, el repaso (D-039): si hay quien lo haga, otro modelo revisa la
 respuesta antes de darla.
@@ -29,6 +31,8 @@ from __future__ import annotations
 
 import dataclasses
 import difflib
+import re
+import unicodedata
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -52,6 +56,35 @@ from doombot.backends.base import (
 #   aviso       algo que conviene saber y no es un fallo (un modelo sin cuota,
 #               y la cadena sigue con otro)
 Narrador = Callable[[str, str], None]
+
+# El modelo que anuncia lo que va a hacer y acaba ahi, sin llamar a nada: "Voy a
+# borrar el fichero." El usuario oye que se va a hacer y no se hace. Fue el fallo
+# mas repetido de Gemini Flash-Lite en el banco (D-052). Se mira el principio de
+# la primera frase y de la ultima, sin tildes: un "voy a" en medio de una
+# explicacion no es un anuncio.
+_ANUNCIO = re.compile(
+    r"^(?:(?:vale|ok|okay|de acuerdo|perfecto|claro|entendido|genial|bien|sure|alright)"
+    r"[,.!]*\s+)?(?:ahora\s+|primero\s+|enseguida\s+|now\s+|first\s+)?"
+    r"(?:(?:te\s+|lo\s+|la\s+|los\s+|las\s+)?voy\s+a\b|procedo\s+a\b|paso\s+a\b|"
+    r"me\s+pongo\s+a\b|dejame\b|a\s+continuacion\b|"
+    r"i'?ll\b|i\s+will\b|let\s+me\b|i'?m\s+going\s+to\b|i\s+am\s+going\s+to\b)"
+)
+_FRASES = re.compile(r"(?<=[.!…])\s+")
+EMPUJON = (
+    "[D.O.O.M] Has dicho lo que vas a hacer, pero no has llamado a ninguna herramienta, "
+    "y el usuario sigue esperando. Si hay que hacerlo, hazlo ahora con la herramienta que "
+    "toque{pedir}. Si no puedes o no debes, explicale por que en vez de anunciarlo."
+)
+
+
+def anuncia(texto: str) -> bool:
+    """Si una respuesta final es en realidad un "voy a hacer X" que no se hizo."""
+    descompuesto = unicodedata.normalize("NFD", texto.strip().lower())
+    plano = "".join(c for c in descompuesto if not unicodedata.combining(c)).replace("’", "'")
+    if not plano or plano.endswith("?"):
+        return False  # una pregunta al usuario no es un anuncio
+    frases = [f.lstrip("¡¿*_\"'- ") for f in _FRASES.split(plano) if f.strip()]
+    return any(_ANUNCIO.match(f) for f in {frases[0], frases[-1]})
 
 
 class Repasador(Protocol):
@@ -205,14 +238,26 @@ class Agente:
         system = self._prompt(tarea)
         if self.seleccion is not None:
             self.seleccion.nueva_orden(tarea, self._usadas_antes(inicio))
+        # El anuncio y el empujon van solo en la siguiente consulta: no se guardan, para
+        # que nada que lea la conversacion tome el empujon por una orden del usuario.
+        empujon: list[MensajeAgente] = []
+        empujado = False
 
         for n in range(self._max_pasos):
             if self._parar:
                 return self._parado(informe)
             self._avisar("pensando", {"paso": n + 1})
-            paso = self.cerebro.paso(self._vista(), self._especs(), system=system)
-            self.conversacion.append(paso)
+            paso = self.cerebro.paso(self._vista() + empujon, self._especs(), system=system)
+            empujon = []
             informe.pasos += 1
+
+            if not paso.llamadas and not empujado and anuncia(paso.texto):
+                empujado = True
+                self.narrar("comentario", paso.texto)
+                pedir = " (si no la ves, pidela con usar_herramientas)" if self.seleccion else ""
+                empujon = [paso, EMPUJON.format(pedir=pedir)]
+                continue
+            self.conversacion.append(paso)
 
             if not paso.llamadas:
                 informe.respuesta = self._repasar(paso, inicio)

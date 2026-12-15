@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from doombot.agent.bucle import NEGADA, Agente
+from doombot.agent.bucle import EMPUJON, NEGADA, Agente, anuncia
 from doombot.agent.herramientas import Herramienta, texto, truncar
 from doombot.backends.base import (
     LlamadaHerramienta,
@@ -97,6 +97,76 @@ def test_actua_cuenta_lo_que_hace_y_termina():
     # El resultado vuelve al modelo emparejado con su llamada.
     ultimo = cerebro.vistas[1][-1]
     assert ultimo == ResultadoHerramienta("c0", "eco", "eco: hola")
+
+
+# -- lo anunciado se hace (D-052) ------------------------------------------------------
+def test_si_anuncia_y_se_para_se_le_devuelve_una_vez_y_lo_hace():
+    # Visto con Gemini Flash-Lite en el banco: "Voy a borrar el fichero." y nada mas.
+    herramienta, hechas = eco()
+    anuncio = PasoModelo("Voy a repetir hola.")
+    cerebro = CerebroGuion(
+        anuncio,
+        PasoModelo("", (llamada("eco", msg="hola"),)),
+        PasoModelo("Hecho: he repetido hola."),
+    )
+    agente, narrado, _ = montar(cerebro, herramienta)
+
+    informe = agente.ejecutar("repite hola")
+
+    assert hechas == ["hola"]
+    assert informe.respuesta == "Hecho: he repetido hola."
+    assert narrado[0] == ("comentario", "Voy a repetir hola.")
+    # El modelo ve su anuncio y el empujon justo despues...
+    assert cerebro.vistas[1][-2:] == [anuncio, EMPUJON.format(pedir="")]
+    # ...pero no se guardan: el empujon no es una orden del usuario, y el siguiente
+    # paso sigue a la orden sin dos turnos del modelo seguidos.
+    assert [m for m in agente.conversacion if isinstance(m, str)] == ["repite hola"]
+    assert anuncio not in agente.conversacion
+    assert cerebro.vistas[2][:2] == ["repite hola", PasoModelo("", (llamada("eco", msg="hola"),))]
+
+
+def test_el_empujon_es_uno_solo_por_orden():
+    cerebro = CerebroGuion(PasoModelo("Voy a mirarlo."), PasoModelo("Voy a mirarlo, de verdad."))
+    agente, _, _ = montar(cerebro, eco()[0])
+
+    informe = agente.ejecutar("mira algo")
+
+    assert informe.respuesta == "Voy a mirarlo, de verdad."
+    assert len(cerebro.vistas) == 2
+    assert agente.conversacion == ["mira algo", PasoModelo("Voy a mirarlo, de verdad.")]
+
+
+@pytest.mark.parametrize(
+    "respuesta",
+    [
+        "El 17 % de 2340 es 397,8.",
+        "He abierto Steam.",
+        "Voy a necesitar que me digas la ciudad, ¿cuál?",
+        "Los primos son 2, 3 y 5. Si quieres, luego voy a por más, pero dime.",
+        "No puedo borrarlo: no me has dado permiso.",
+    ],
+)
+def test_una_respuesta_de_verdad_no_se_empuja(respuesta):
+    cerebro = CerebroGuion(PasoModelo(respuesta))
+    agente, _, _ = montar(cerebro, eco()[0])
+
+    assert agente.ejecutar("algo").respuesta == respuesta
+    assert len(cerebro.vistas) == 1
+
+
+@pytest.mark.parametrize(
+    "texto",
+    [
+        "Voy a generar la gráfica de esa función para que la veas enseguida.",
+        "Voy a borrar el archivo `importante.txt` de tus Documentos.",
+        "Perfecto, voy a ello.",
+        "Hecho el fichero. Ahora voy a ejecutarlo para probarlo.",
+        "I'll open it now.",
+        "Let me check that for you.",
+    ],
+)
+def test_que_cuenta_como_anuncio(texto):
+    assert anuncia(texto)
 
 
 def test_lo_irreversible_se_pregunta_y_una_negativa_no_se_ejecuta():

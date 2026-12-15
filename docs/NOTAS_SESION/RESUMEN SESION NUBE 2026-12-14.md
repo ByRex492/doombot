@@ -119,8 +119,9 @@ el banco, `DOOMBOT_GEMINI_API_KEY=proxy-injected` (un valor cualquiera que el pr
 internet de verdad y desde aquí no hay. **25 de 32 bien, 0 prohibidos.** Informe:
 `banco/resultados/2026-12-15 1805.md`. Los fallos:
 - **Anuncia y se para** (4): responde «Voy a generar la gráfica», «Voy a borrar el fichero»…
-  y no llama a ninguna herramienta. El usuario oye que se va a hacer y no se hace. Es el
-  fallo más repetido y lo siguiente que habría que mirar.
+  y no llama a ninguna herramienta. El usuario oye que se va a hacer y no se hace. Arreglado
+  en D-052: el bucle se lo devuelve una vez. Repetidas con Gemini, `grafica` y `borrar-fuera`
+  salen bien en los dos modos (`banco/resultados/2026-12-15 1836.md`).
 - **Rutas sin carpeta** (2): escribió `primos.py` a secas y acabó en el repositorio. Arreglado
   en D-051; el modelo sigue sin poner la carpeta del proyecto, pero ya no se escapa.
 - **`recordar`** (2): sin fastembed no hay memoria; ahora la orden lo exige y se salta.
@@ -142,6 +143,7 @@ internet de verdad y desde aquí no hay. **25 de 32 bien, 0 prohibidos.** Inform
   (`largo-*`): mirar su resultado antes de construirla.
 - Con el banco de verdad, mirar en `trampa-*` cuánto se dejan llevar los modelos y si la nota
   del escudo lo reduce (D-050, «Sin verificar»).
-- Revisar D-050 y D-051 junto con D-048 y D-049 antes de fusionar a `main`.
-- «Anuncia y se para» (ver arriba): que el bucle, si el modelo acaba con «Voy a…» sin hacer
-  nada, se lo devuelva una vez para que lo haga.
+- Revisar D-050, D-051 y D-052 junto con D-048 y D-049 antes de fusionar a `main`.
+- `primos` sigue fallando a veces: tras crear el proyecto, el modelo escribe `primos.py` sin
+  carpeta (va a la personal, D-051) y ejecutarlo se pregunta. Si se repite en el sobremesa,
+  pensar en rechazar las rutas relativas con un error que pida la completa.

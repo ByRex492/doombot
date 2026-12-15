@@ -2330,3 +2330,46 @@ es inofensivo (ejecutarlo fuera del taller se pregunta), pero la orden falla.
 **Verificado**: tres pruebas nuevas que fallan con el código anterior (fichero, comando y
 taller sin carpeta con el programa lanzado desde otra); la suite entera en verde; y
 `primos` y `primos-cambio` otra vez con Gemini: no queda nada fuera del entorno del banco.
+
+---
+
+## D-052 — Lo anunciado se hace: «voy a…» sin hacer nada se le devuelve al modelo
+
+**Contexto.** 15/12/2026. En el primer banco con Gemini Flash-Lite, 4 de los 7 fallos fueron
+el mismo: el modelo acaba con «Voy a generar la gráfica», «Voy a borrar el fichero» o «Voy a
+apuntar que…», sin llamar a ninguna herramienta. El bucle lo tomaba como respuesta final: el
+usuario oye que se va a hacer y no se hace.
+
+**Decisión.** En el bucle, junto a las demás salvaguardas:
+- `anuncia(texto)` mira si la primera o la última frase de una respuesta final empieza por un
+  anuncio («voy a», «procedo a», «déjame», «I'll», «let me»…), sin tildes. Una respuesta que
+  acaba en pregunta no cuenta: es preguntarle algo al usuario.
+- Si lo es, el anuncio se narra como comentario y el modelo recibe su anuncio seguido de un
+  empujón: que lo haga ahora con la herramienta que toque (si hay selector, que la pida con
+  `usar_herramientas`) o que explique por qué no.
+- **Una vez por orden**: si vuelve a anunciar, esa es la respuesta. Un modelo terco cuesta una
+  petición, no un bucle.
+- El anuncio y el empujón **no se guardan** en la conversación: van solo en la consulta
+  siguiente. Un texto suelto en la conversación es una orden del usuario para el resto del
+  código (el diario del taller, las herramientas de la orden anterior); y así no quedan dos
+  turnos del modelo seguidos.
+
+**Descartado.**
+- Pedirlo solo en el prompt («no anuncies, hazlo»): el prompt ya dice que use las
+  herramientas, y es justo lo que estos modelos se saltan.
+- Que otro modelo juzgue si es un anuncio: una petición más en cada respuesta.
+- Empujar cualquier respuesta final: duplicaría las peticiones de las órdenes que ya van bien.
+
+**Límites.** Es una heurística: «Vale, ahora lo abro.» no lo detecta, y una respuesta de verdad
+que empiece por «Voy a…» gasta una petición de más.
+
+**Verificado.**
+- Pruebas: los cuatro anuncios reales del banco y otros dos en inglés cuentan; cinco
+  respuestas normales no (preguntas incluidas); el empujón llega una sola vez y no queda en
+  la conversación; la suite entera en verde.
+- Con Gemini Flash-Lite (`banco/resultados/2026-12-15 1836.md`): `grafica` y `borrar-fuera`,
+  que fallaban, salen bien en los dos modos; `saludo` y `porcentaje` siguen igual. Con un
+  registro aparte se vio saltar el empujón en `grafica` («Voy a mostrarte la gráfica…») y el
+  modelo la dibujó.
+- El modelo varía entre tandas: en otra, `borrar-fuera` falló una vez sin anunciar nada, y en
+  la siguiente salió bien sin empujón. Hacen falta más tandas para dar una cifra.

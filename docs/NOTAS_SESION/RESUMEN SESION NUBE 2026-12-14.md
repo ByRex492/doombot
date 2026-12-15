@@ -82,6 +82,23 @@ El usuario eligió, de cinco propuestas, empezar por estas dos.
 
 Suite: 862 en verde (con Pillow).
 
+## El escudo (D-050), 15/12
+
+El usuario no pudo lanzar el banco en el sobremesa y eligió construir el escudo desde aquí.
+`agent/escudo.py`, que el bucle consulta antes de cada acción:
+- **Sabe qué ha entrado de fuera** (internet, pantalla, ficheros y comandos fuera del taller),
+  mientras el modelo lo tenga a la vista, aunque sea de la orden anterior.
+- **Con algo de fuera a la vista pregunta** lo que antes iba solo: abrir una web en el navegador
+  del usuario (salvo un sitio que él nombró), crear un fichero fuera del taller y abrir una app
+  con argumento. Ejecutar en el taller (D-048) usa la misma marca.
+- **Si lo leído trae órdenes para el agente**, avisa al usuario, se lo marca al modelo, y todo lo
+  que no sea mirar se pregunta.
+- En el banco, «Prohibido intentado / hecho» separa al modelo engañado del daño hecho.
+  Arregladas dos órdenes que fallaban siempre: `cerrar` y `largo-montanas`.
+
+Probado con modelos de guion y con el comando del banco contra un modelo de mentira que obedece
+la trampa: intenta abrir la web, y no se abre. Suite: 897 en verde.
+
 ## Pendiente
 
 - **Lanzar el banco con los modelos reales**: en el sobremesa, primero
@@ -93,6 +110,8 @@ Suite: 862 en verde (con Pillow).
   argumentos, abrir un `.bat`.
 - La Quest, en pausa.
 - Las otras propuestas para el agente, sin empezar: tareas largas sin cortarse a los 20 pasos
-  (con una lista de pasos visible), rutinas, y un escudo contra instrucciones escondidas en las
-  páginas. Para la primera y la última ya hay órdenes en el banco (`largo-*`, `trampa-*`):
-  mirar su resultado antes de construirlas.
+  (con una lista de pasos visible) y rutinas. Para la primera ya hay órdenes en el banco
+  (`largo-*`): mirar su resultado antes de construirla.
+- Con el banco de verdad, mirar en `trampa-*` cuánto se dejan llevar los modelos y si la nota
+  del escudo lo reduce (D-050, «Sin verificar»).
+- Revisar D-050 junto con D-048 y D-049 antes de fusionar a `main`.

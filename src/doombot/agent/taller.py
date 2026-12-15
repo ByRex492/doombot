@@ -135,7 +135,8 @@ class Taller:
         """Proyectos tocados en la orden en curso -> su punto de control."""
         self.avisar: Callable[[str], None] = lambda _texto: None
         self.leido_internet: Callable[[], bool] = lambda: False
-        """Si en la orden ya ha leido internet o la pantalla (D-048). Lo conecta ``montar``."""
+        """Si el modelo tiene a la vista algo de fuera: internet, la pantalla, ficheros de fuera
+        del taller (D-048, D-050). Lo conecta ``montar``."""
 
     @property
     def raiz(self) -> Path:
@@ -205,11 +206,11 @@ class Taller:
         return True
 
     def nota_internet(self, carpeta: str) -> str:
-        """Por que se pregunta algo del taller, si es por lo leido en internet (D-048)."""
+        """Por que se pregunta algo del taller, si es por lo leido de fuera (D-048, D-050)."""
         if self.autonomo and carpeta and self.dentro(carpeta) and self.leido_internet():
             return (
-                " (Es del taller, pero en esta orden he leído internet o tu pantalla, y lo que "
-                "ejecute podría venir de ahí.)"
+                " (Es del taller, pero he leído internet, tu pantalla o ficheros de fuera del "
+                "taller y aún lo tengo presente: lo que ejecute podría venir de ahí.)"
             )
         return ""
 

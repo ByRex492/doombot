@@ -319,8 +319,12 @@ def test_tras_leer_internet_ejecutar_en_el_taller_se_pregunta(taller, proyecto):
             "ruta": str(proyecto / "main.py"), "contenido": "print('nave')\n"})]),
         PasoModelo("", [LlamadaHerramienta("3", "ejecutar_comando", ejecutar)]),
         PasoModelo("Hecho."),
-        # Otra orden, sin leer nada de internet: vuelve la autonomia.
+        # Otra orden: el modelo aun ve los resultados de la busqueda (D-050), se pregunta.
         PasoModelo("", [LlamadaHerramienta("4", "ejecutar_comando", ejecutar)]),
+        PasoModelo("No me dejas."),
+        # Y otra: tras un resultado mas, la busqueda ya va enmascarada. Vuelve la autonomia.
+        PasoModelo("", [LlamadaHerramienta("5", "listar_directorio", {"ruta": str(proyecto)})]),
+        PasoModelo("", [LlamadaHerramienta("6", "ejecutar_comando", ejecutar)]),
         PasoModelo("Lanzado."),
     )  # fmt: skip
     m = montar(
@@ -338,7 +342,10 @@ def test_tras_leer_internet_ejecutar_en_el_taller_se_pregunta(taller, proyecto):
     assert "he leído internet" in preguntas[0]
 
     m.agente.ejecutar("lánzalo")
-    assert len(preguntas) == 1  # orden nueva, sin internet: no se pregunta
+    assert len(preguntas) == 2 and "aún lo tengo presente" in preguntas[1]
+
+    m.agente.ejecutar("lánzalo, que ya lo he mirado")
+    assert len(preguntas) == 2  # la busqueda ya no esta a la vista: no se pregunta
     m.cerrar()
 
 

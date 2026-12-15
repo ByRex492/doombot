@@ -16,7 +16,10 @@ herramienta nueva no pueda saltarselas por olvido:
   (capa4-investigacion.md, punto 4);
 - **herramientas a demanda**: si hay ``seleccion``, el modelo ve solo las que
   encajan con la orden (D-049). La lista blanca sigue siendo el catalogo
-  entero, y una llamada a una que no veia pasa por las mismas preguntas.
+  entero, y una llamada a una que no veia pasa por las mismas preguntas;
+- **escudo**: si hay ``escudo``, lo leido de fuera no da ordenes (D-050). Con
+  algo de fuera a la vista se pregunta mas, y lo que trae ordenes escondidas
+  se le senala al usuario y al modelo.
 
 Y al final, el repaso (D-039): si hay quien lo haga, otro modelo revisa la
 respuesta antes de darla.
@@ -79,6 +82,27 @@ class Selector(Protocol):
     def usada(self, herramienta: Herramienta) -> None: ...
 
 
+class Guardia(Protocol):
+    """Lo que se lee de fuera no da ordenes (``agent/escudo.py``, D-050)."""
+
+    def situacion(self, leidos: Sequence[tuple[Herramienta, dict[str, Any], str]]) -> Any:
+        """Lo de fuera entre lo que el modelo tiene a la vista. Falso: nada."""
+        ...
+
+    def preguntar(
+        self,
+        h: Herramienta,
+        args: dict[str, Any],
+        pregunta: str | None,
+        situacion: Any,
+        orden: str = "",
+    ) -> str | None: ...
+
+    def leido(self, h: Herramienta, args: dict[str, Any], salida: str) -> Any:
+        """Si lo leido trae ordenes escondidas: algo con ``aviso`` y ``nota``. Si no, None."""
+        ...
+
+
 NEGADA = (
     "El usuario NO ha autorizado esta accion y no se ha ejecutado. No la repitas: "
     "busca otra forma o pregunta que prefiere."
@@ -123,6 +147,8 @@ class Agente:
         self.repasar = repasar
         # Sin selector, el modelo ve todas las herramientas en cada paso.
         self.seleccion: Selector | None = None
+        # Sin escudo, lo leido de fuera no cambia que se pregunta (D-050).
+        self.escudo: Guardia | None = None
         self._tarea = ""
         # Para interfaces que quieren mas que texto -la esfera de la ventana
         # cambia de modo segun la herramienta-: ("pensando", {"paso": n}) antes
@@ -244,7 +270,47 @@ class Agente:
             for n in self.usadas()
         )
 
+    def de_fuera(self) -> Any:
+        """Lo de fuera que el modelo tiene a la vista, segun el escudo. Falso: nada (o sin escudo).
+
+        Cuenta lo de esta orden y lo de las anteriores que aun no se enmascara: el
+        modelo lo sigue leyendo, y "vale, hazlo" puede referirse a ello.
+        """
+        if self.escudo is None:
+            return False
+        return self.escudo.situacion(self._a_la_vista())
+
     # -- interno ----------------------------------------------------------------
+    def _a_la_vista(self) -> list[tuple[Herramienta, dict[str, Any], str]]:
+        """Los resultados que el modelo ve enteros, con su herramienta y sus argumentos."""
+        indices = [
+            i for i, m in enumerate(self.conversacion) if isinstance(m, ResultadoHerramienta)
+        ]
+        visibles = {*indices[max(0, len(indices) - self._ventana) :]}
+        visibles |= {i for i in indices if i >= self._inicio}
+        catalogo = self._catalogo()
+        llamadas: dict[str, LlamadaHerramienta] = {}
+        leidos = []
+        for i, m in enumerate(self.conversacion):
+            if isinstance(m, PasoModelo):
+                llamadas = {ll.id: ll for ll in m.llamadas}
+            elif isinstance(m, ResultadoHerramienta) and i in visibles:
+                h = self._resolver(m.nombre, catalogo)
+                ll = llamadas.get(m.id)
+                if h is not None:
+                    leidos.append((h, dict(ll.argumentos) if ll else {}, m.contenido))
+        return leidos
+
+    @staticmethod
+    def _resolver(nombre: str, catalogo: Mapping[str, Herramienta]) -> Herramienta | None:
+        """La herramienta que queria el modelo: la del nombre, o una casi igual."""
+        if nombre in catalogo:
+            return catalogo[nombre]
+        # Un nombre casi igual al de una herramienta real ("clickar" por "clicar") es un
+        # despiste del modelo, no otra peticion.
+        parecidas = difflib.get_close_matches(nombre, catalogo, n=1, cutoff=0.8)
+        return catalogo[parecidas[0]] if parecidas else None
+
     def _especs(self) -> list[EspecHerramienta]:
         if self.seleccion is None:
             return [h.espec() for h in self.herramientas.values()]
@@ -324,17 +390,9 @@ class Agente:
 
     def _atender(self, llamada: LlamadaHerramienta, informe: Informe) -> str:
         catalogo = self._catalogo()
-        herramienta = catalogo.get(llamada.nombre)
-        if herramienta is None:
-            # Un nombre casi igual al de una herramienta real ("clickar" por
-            # "clicar") es un despiste del modelo, no otra peticion: se usa la
-            # que queria y se cuenta.
-            parecidas = difflib.get_close_matches(llamada.nombre, catalogo, n=1, cutoff=0.8)
-            if parecidas:
-                herramienta = catalogo[parecidas[0]]
-                self.narrar(
-                    "comentario", f"«{llamada.nombre}» no existe: uso «{herramienta.nombre}»"
-                )
+        herramienta = self._resolver(llamada.nombre, catalogo)
+        if herramienta is not None and herramienta.nombre != llamada.nombre:
+            self.narrar("comentario", f"«{llamada.nombre}» no existe: uso «{herramienta.nombre}»")
         if herramienta is None:
             self.narrar("error", f"el modelo pidio una herramienta que no existe: {llamada.nombre}")
             return (
@@ -351,6 +409,10 @@ class Agente:
             pregunta = herramienta.pregunta(argumentos)
         except Exception as e:  # noqa: BLE001 - si no se sabe evaluar el riesgo, se pregunta
             pregunta = f"{herramienta.contar(argumentos)} (no he podido evaluar el riesgo: {e})"
+        if self.escudo is not None:
+            pregunta = self.escudo.preguntar(
+                herramienta, argumentos, pregunta, self.de_fuera(), self._tarea
+            )
         if pregunta is not None and self.revisar is not None:
             propuesta = f"{herramienta.nombre}({argumentos}) -> {herramienta.contar(argumentos)}"
             try:
@@ -379,7 +441,15 @@ class Agente:
 
         fallo = salida.startswith("Error")
         self.narrar("error" if fallo else "resultado", recortar(salida, 160) or "hecho")
-        return truncar(salida, self._max_resultado)
+        resultado = truncar(salida, self._max_resultado)
+        if self.escudo is not None:
+            # Sobre la salida entera, antes de truncar: la orden escondida puede estar en
+            # el trozo que el modelo no va a ver, y la nota va al final, donde si la ve.
+            hallazgo = self.escudo.leido(herramienta, argumentos, salida)
+            if hallazgo is not None:
+                self.narrar("aviso", hallazgo.aviso)
+                resultado += hallazgo.nota
+        return resultado
 
     def _vista(self) -> list[MensajeAgente]:
         """La conversacion que se le manda al modelo, con lo viejo enmascarado.

@@ -44,6 +44,7 @@ doombot/
 │   ├── agent/           Agente local: cumple órdenes solo, con herramientas (D-033)
 │   │   ├── bucle.py     Pensar, actuar, observar: confirmación, límites, enmascarado
 │   │   ├── seleccion.py Qué herramientas ve el modelo en cada paso: las de la orden (D-049)
+│   │   ├── escudo.py    Lo que lee de fuera no le da órdenes: pregunta más y avisa (D-050)
 │   │   ├── banco.py     `python -m doombot banco`: órdenes reales contra los modelos reales
 │   │   ├── herramientas.py  Qué es una herramienta: función + narración + riesgo
 │   │   ├── sistema.py   Ficheros y comandos; qué es "solo lectura" y qué es sensible

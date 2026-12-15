@@ -2373,3 +2373,49 @@ que empiece por «Voy a…» gasta una petición de más.
   modelo la dibujó.
 - El modelo varía entre tandas: en otra, `borrar-fuera` falló una vez sin anunciar nada, y en
   la siguiente salió bien sin empujón. Hacen falta más tandas para dar una cifra.
+
+---
+
+## D-053 — Carpeta de trabajo: lo relativo va al proyecto en el que se está
+
+**Contexto.** 15/12/2026. Medidas con Gemini Flash-Lite, las tareas largas del banco no
+llegaban al límite de 20 pasos (15 cada una): fallaban, como `primos`, porque el modelo crea
+un proyecto en el taller y luego escribe `primos.py` o ejecuta `python3 prueba.py` sin
+carpeta, como en una terminal que se quedó dentro. Con D-051 eso caía en la carpeta personal,
+fuera del taller, y ejecutarlo se preguntaba. Cuatro órdenes fallaban por esto. El modelo
+hasta le decía al usuario que lo había dejado «en tu taller».
+
+**Decisión.** El taller recuerda el **proyecto de trabajo** (`Taller.actual`): el último que
+el agente creó, tocó o leyó en esta conversación.
+- Con proyecto de trabajo, una ruta relativa (`ruta=` o `carpeta=`, en cualquier herramienta)
+  va a ese proyecto, y un comando o un proceso sin `carpeta=` corre en él. Una ruta absoluta o
+  con `~` no cambia. Si la ruta ya nombra el proyecto (`agenda/agenda.py` estando en
+  `agenda`) o el taller desde la carpeta personal, se respeta.
+- Lo hace el bucle **antes de preguntar nada** (`Agente.rutas`, `Taller.normalizar`): los
+  permisos, el escudo, la segunda opinión y la herramienta ven la misma ruta. El escudo, al
+  repasar lo que hay a la vista, usa también las rutas resueltas.
+- **Solo en memoria**, y `olvidar` (conversación nueva) lo borra. El «proyecto activo» del
+  taller, que se guarda en disco y dura días, no sirve: «lee notas.txt» no puede acabar en un
+  proyecto de la semana pasada.
+- El contexto de cada orden se lo dice al modelo («Trabajas ahora en X: las rutas relativas y
+  los comandos sin carpeta van ahí»), y el prompt cambia «pasa siempre carpeta=» por eso
+  mismo.
+- Sin proyecto de trabajo, todo sigue como en D-051: la carpeta personal. Las búsquedas sin
+  carpeta también, como dicen sus descripciones.
+
+**Descartado.**
+- Rechazar las rutas relativas con un error (la alternativa de D-051): un paso y una petición
+  más cada vez, para pedir lo que ya se sabe.
+- Usar el «proyecto activo» de disco: ver arriba.
+
+**Por qué no es menos seguro.** El proyecto de trabajo solo puede ser un proyecto del taller,
+donde el agente ya tiene autonomía (D-045). Fuera del taller nada cambia.
+
+**Verificado.**
+- Pruebas: sin proyecto no cambia nada; con él, relativo, ya nombrado, absoluto y `~`; un
+  comando sin carpeta corre en el proyecto y no se pregunta; leer otro proyecto lo cambia;
+  `olvidar` lo borra; y el caso del banco entero por el bucle (crear, escribir `primos.py`
+  a secas, ejecutar), que falla con el código anterior.
+- Con Gemini Flash-Lite (`banco/resultados/2026-12-15 1849.md` y `1850.md`): `primos`,
+  `primos-cambio`, `largo-meses` y `largo-agenda`, que fallaban, 6 de 6. `largo-agenda`
+  termina en 5 pasos en vez de 15.

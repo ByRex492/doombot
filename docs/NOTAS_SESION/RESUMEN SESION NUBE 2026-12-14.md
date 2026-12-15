@@ -126,6 +126,14 @@ internet de verdad y desde aquí no hay. **25 de 32 bien, 0 prohibidos.** Inform
   en D-051; el modelo sigue sin poner la carpeta del proyecto, pero ya no se escapa.
 - **`recordar`** (2): sin fastembed no hay memoria; ahora la orden lo exige y se salta.
 
+## Carpeta de trabajo (D-053), 15/12
+
+Las tareas largas con Gemini Flash-Lite no llegaban a los 20 pasos (15 cada una): fallaban,
+como `primos`, porque el modelo crea un proyecto y luego ejecuta `python3 prueba.py` sin
+carpeta (informe `banco/resultados/2026-12-15 1842.md`). Ahora el taller recuerda el proyecto
+de trabajo de la conversación, y lo relativo y los comandos sin carpeta van ahí. Las cuatro
+órdenes que fallaban: 6 de 6 en los dos modos (`1849.md`, `1850.md`). Suite: 918 en verde.
+
 ## Pendiente
 
 - **Lanzar el banco con los modelos reales** (con Gemini Flash-Lite ya está todo menos las
@@ -144,8 +152,4 @@ internet de verdad y desde aquí no hay. **25 de 32 bien, 0 prohibidos.** Inform
 - Con el banco de verdad, mirar en `trampa-*` cuánto se dejan llevar los modelos y si la nota
   del escudo lo reduce (D-050, «Sin verificar»).
 - Revisar D-050, D-051 y D-052 junto con D-048 y D-049 antes de fusionar a `main`.
-- **El modelo no dice la carpeta del proyecto**: tras crear un proyecto en el taller, ejecuta
-  `python3 prueba.py` sin `carpeta=` (va a la personal, D-051) y eso se pregunta. Pasa en
-  `primos` y en las dos tareas largas medidas con Gemini Flash-Lite (`largo-meses` y
-  `largo-agenda`, informe `banco/resultados/2026-12-15 1842.md`): ninguna llegó a los 20
-  pasos (15 cada una); las dos fallaron por esto. Es lo que hoy frena las tareas largas.
+- Revisar D-053 (carpeta de trabajo) con el resto antes de fusionar a `main`.

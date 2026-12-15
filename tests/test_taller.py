@@ -320,6 +320,78 @@ def test_el_agente_programa_en_el_taller_sin_preguntar_y_lo_apunta(taller, proye
     m.cerrar()
 
 
+# -- carpeta de trabajo (D-053) ---------------------------------------------------------
+def _h(taller, nombre):
+    todas = [*sistema.herramientas(taller), *taller.herramientas()]
+    return next(h for h in todas if h.nombre == nombre)
+
+
+def test_sin_proyecto_de_trabajo_las_rutas_no_cambian(taller):
+    args = {"ruta": "primos.py", "contenido": "x"}
+    assert taller.normalizar(_h(taller, "escribir_fichero"), args) == args
+    assert taller.normalizar(_h(taller, "ejecutar_comando"), {"comando": "ls"}) == {"comando": "ls"}
+
+
+def test_lo_relativo_va_al_proyecto_en_el_que_se_trabaja(taller, tmp_path):
+    taller.crear("Agenda", "contactos")
+    agenda = taller.raiz / "Agenda"
+    escribir, ejecutar = _h(taller, "escribir_fichero"), _h(taller, "ejecutar_comando")
+
+    def ruta(r: str) -> str:
+        return taller.normalizar(escribir, {"ruta": r, "contenido": "x"})["ruta"]
+
+    assert ruta("agenda.py") == str(agenda / "agenda.py")
+    assert ruta("src/datos.json") == str(agenda / "src" / "datos.json")
+    assert ruta("Agenda/agenda.py") == str(agenda / "agenda.py")  # ya nombraba el proyecto
+    assert ruta(str(tmp_path / "fuera.txt")) == str(tmp_path / "fuera.txt")
+    assert ruta("~/notas.txt") == "~/notas.txt"
+    # Un comando sin carpeta corre en el proyecto, y ahi no se pregunta.
+    args = taller.normalizar(ejecutar, {"comando": "python prueba.py"})
+    assert args["carpeta"] == str(agenda)
+    assert ejecutar.pregunta(args) is None
+    # Una busqueda sin carpeta sigue siendo en la personal, como dice su descripcion.
+    buscar = _h(taller, "buscar_ficheros")
+    assert "carpeta" not in taller.normalizar(buscar, {"patron": "*.py"})
+
+
+def test_el_proyecto_de_trabajo_es_el_ultimo_tocado_y_se_olvida(taller):
+    taller.crear("Uno", "")
+    taller.crear("Dos", "")
+    leer = _h(taller, "leer_fichero")
+    taller.normalizar(leer, {"ruta": str(taller.raiz / "Uno" / "README.md")})
+    assert taller.actual == taller.raiz / "Uno"
+    assert "Trabajas ahora en Uno" in taller.contexto()
+    taller.olvidar()
+    assert taller.actual is None
+    assert taller.normalizar(leer, {"ruta": "README.md"}) == {"ruta": "README.md"}
+
+
+def test_crear_un_proyecto_y_usarlo_sin_carpeta_no_pregunta_nada(taller):
+    """Lo que hacia Gemini en el banco: crea, escribe primos.py a secas y lo ejecuta."""
+    preguntas: list[str] = []
+    cerebro = Guion(
+        PasoModelo("", [LlamadaHerramienta("1", "crear_proyecto", {"nombre": "primos"})]),
+        PasoModelo("", [LlamadaHerramienta(
+            "2", "escribir_fichero", {"ruta": "primos.py", "contenido": "print(2)"}
+        )]),
+        PasoModelo("", [LlamadaHerramienta("3", "ejecutar_comando", {"comando": "echo hola"})]),
+        PasoModelo("Hecho."),
+    )  # fmt: skip
+    m = montar(
+        narrar=lambda *a: None,
+        confirmar=lambda p: preguntas.append(p) or False,
+        cerebro_=cerebro,
+        taller=taller,
+    )
+    m.agente.ejecutar("créame un programa de primos y pruébalo")
+    assert preguntas == []
+    assert (taller.raiz / "primos" / "primos.py").read_text(encoding="utf-8") == "print(2)"
+    assert "hola" in m.agente.conversacion[-2].contenido
+    m.agente.olvidar()
+    assert taller.actual is None
+    m.cerrar()
+
+
 def test_tras_leer_internet_ejecutar_en_el_taller_se_pregunta(taller, proyecto):
     """D-048: una pagina podria haberle dictado el programa. Escribir sigue libre."""
     import httpx

@@ -21,7 +21,10 @@ herramienta nueva no pueda saltarselas por olvido:
   algo de fuera a la vista se pregunta mas, y lo que trae ordenes escondidas
   se le senala al usuario y al modelo;
 - **lo anunciado se hace**: si el modelo acaba con "voy a..." sin llamar a
-  nada, se le devuelve una vez para que lo haga o diga por que no (D-052).
+  nada, se le devuelve una vez para que lo haga o diga por que no (D-052);
+- **carpeta de trabajo**: si hay ``rutas``, lo relativo va al proyecto en el
+  que se trabaja, antes de preguntar nada (D-053): permisos, escudo y
+  herramienta ven la misma ruta.
 
 Y al final, el repaso (D-039): si hay quien lo haga, otro modelo revisa la
 respuesta antes de darla.
@@ -115,6 +118,16 @@ class Selector(Protocol):
     def usada(self, herramienta: Herramienta) -> None: ...
 
 
+class Rutas(Protocol):
+    """Quien resuelve las rutas del modelo (``agent/taller.py``, D-053)."""
+
+    def normalizar(self, herramienta: Herramienta, argumentos: dict[str, Any]) -> dict[str, Any]:
+        """Los argumentos con sus rutas resueltas, antes de preguntar o ejecutar nada."""
+        ...
+
+    def olvidar(self) -> None: ...
+
+
 class Guardia(Protocol):
     """Lo que se lee de fuera no da ordenes (``agent/escudo.py``, D-050)."""
 
@@ -182,6 +195,11 @@ class Agente:
         self.seleccion: Selector | None = None
         # Sin escudo, lo leido de fuera no cambia que se pregunta (D-050).
         self.escudo: Guardia | None = None
+        # Sin rutas, cada herramienta resuelve las suyas contra la carpeta personal (D-053).
+        self.rutas: Rutas | None = None
+        # Los argumentos ya resueltos de cada llamada, por identidad: la conversacion guarda
+        # los del modelo (son los que el proveedor espera ver), y el escudo necesita estos.
+        self._resueltos: dict[int, dict[str, Any]] = {}
         self._tarea = ""
         # Para interfaces que quieren mas que texto -la esfera de la ventana
         # cambia de modo segun la herramienta-: ("pensando", {"paso": n}) antes
@@ -209,6 +227,9 @@ class Agente:
     def olvidar(self) -> None:
         """Empieza de cero: otra tarea sin nada de lo anterior."""
         self.conversacion.clear()
+        self._resueltos.clear()
+        if self.rutas is not None:
+            self.rutas.olvidar()
 
     def parar(self) -> None:
         """Pide que la tarea en curso termine en cuanto acabe el paso actual.
@@ -343,7 +364,10 @@ class Agente:
                 h = self._resolver(m.nombre, catalogo)
                 ll = llamadas.get(m.id)
                 if h is not None:
-                    leidos.append((h, dict(ll.argumentos) if ll else {}, m.contenido))
+                    args = self._resueltos.get(id(ll)) if ll else None
+                    if args is None:
+                        args = dict(ll.argumentos) if ll else {}
+                    leidos.append((h, args, m.contenido))
         return leidos
 
     @staticmethod
@@ -449,6 +473,9 @@ class Agente:
         faltan = [r for r in herramienta.requeridos if argumentos.get(r) in (None, "")]
         if faltan:
             return f"Error: faltan argumentos obligatorios: {', '.join(faltan)}."
+        if self.rutas is not None:
+            argumentos = self.rutas.normalizar(herramienta, argumentos)
+            self._resueltos[id(llamada)] = argumentos
 
         try:
             pregunta = herramienta.pregunta(argumentos)

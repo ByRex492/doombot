@@ -130,8 +130,9 @@ def system_prompt(
             "proyecto) sin pedir permiso; antes de cada orden se guarda un punto de control y "
             "deshacer_cambios vuelve atras. Fuera del taller, lo irreversible se pregunta.",
             "- Al programar: lee antes de cambiar; para cambiar parte de un fichero, "
-            "editar_fichero (escribir_fichero es para ficheros nuevos); pasa siempre carpeta= "
-            "al ejecutar; prueba lo que haces (ejecutalo, lee los errores, corrige) antes de "
+            "editar_fichero (escribir_fichero es para ficheros nuevos); las rutas relativas y "
+            "los comandos sin carpeta= van al proyecto en el que trabajas (el ultimo que creaste "
+            "o tocaste); prueba lo que haces (ejecutalo, lee los errores, corrige) antes de "
             "darlo por terminado; lo que se queda abierto (un juego, un servidor) va con "
             "proceso. Instala dependencias dentro del proyecto (.venv, npm sin -g).",
         ]
@@ -335,6 +336,8 @@ def montar(
     )
     agente = Agente(cerebro_, todas, narrar=narrar, confirmar=confirmar, system=system_base)
     agente.escudo = Escudo(taller)
+    if taller is not None:
+        agente.rutas = taller  # el proyecto de trabajo (D-053)
     if not cfg.agent_todas_herramientas:
         agente.seleccion = Seleccion()
     _conectar_contexto(agente, memoria, taller)

@@ -95,6 +95,12 @@ _OPCION_CMD = re.compile(r"^/[A-Za-z?]{1,4}(:\S*)?$")
 _HOME = re.compile(r"^\$\{?HOME\}?(?=[\\/]|$)")
 
 
+# Los argumentos que son rutas, en todas las herramientas (D-053). Y las que corren algo:
+# sin carpeta, corren en el proyecto de trabajo.
+_RUTAS = ("ruta", "carpeta")
+_CORREN = frozenset({"ejecutar_comando", "proceso"})
+
+
 def _expandir(ruta: str) -> Path:
     return ruta_de_usuario(ruta)
 
@@ -132,6 +138,10 @@ class Taller:
         self._orden = ""
         self._tocados: dict[Path, str] = {}
         """Proyectos tocados en la orden en curso -> su punto de control."""
+        self.actual: Path | None = None
+        """El proyecto en el que se trabaja en esta conversacion (D-053): el ultimo creado o
+        tocado. Solo en memoria: el "activo" de disco dura dias, y una ruta suelta no puede
+        caer en un proyecto de la semana pasada."""
         self.avisar: Callable[[str], None] = lambda _texto: None
         self.leido_internet: Callable[[], bool] = lambda: False
         """Si el modelo tiene a la vista algo de fuera: internet, la pantalla, ficheros de fuera
@@ -175,6 +185,52 @@ class Taller:
         if not self._sep.isabs(texto_):
             texto_ = self._sep.join(desde, texto_)
         return self._pura(self._sep.normpath(texto_))
+
+    # -- carpeta de trabajo (D-053) -----------------------------------------------
+    def normalizar(self, herramienta: Herramienta, argumentos: dict[str, Any]) -> dict[str, Any]:
+        """Las rutas del modelo, contra el proyecto en el que se trabaja.
+
+        El modelo crea un proyecto y luego escribe ``primos.py`` o ejecuta ``python3
+        prueba.py`` sin carpeta, como en una terminal que se quedo dentro: medido con Gemini
+        en el banco, en cuatro ordenes. Sin proyecto de trabajo no cambia nada, y una ruta
+        absoluta o con ~ tampoco: solo lo relativo y la carpeta de un comando que no la da.
+        De paso apunta el proyecto, si lo que toca o lee esta en uno.
+        """
+        args = dict(argumentos)
+        base = self.actual if self.actual is not None and self.actual.is_dir() else None
+        for clave in _RUTAS:
+            if clave not in herramienta.parametros:
+                continue
+            valor = args.get(clave)
+            if base is not None and isinstance(valor, str) and valor.strip():
+                if not self._es_absoluta(valor):
+                    args[clave] = str(self._contra(valor, base))
+            elif base is not None and clave == "carpeta" and herramienta.nombre in _CORREN:
+                args[clave] = str(base)
+            final = args.get(clave)
+            if isinstance(final, str) and final.strip():
+                proyecto = self.proyecto_de(final)
+                if proyecto is not None:
+                    self.actual = proyecto
+        return args
+
+    def olvidar(self) -> None:
+        """Conversacion nueva: sin proyecto de trabajo."""
+        self.actual = None
+
+    def _es_absoluta(self, ruta: str) -> bool:
+        crudo = _HOME.sub("~", ruta.strip())
+        return self._sep.isabs(self._sep.expanduser(self._sep.expandvars(crudo)))
+
+    def _contra(self, ruta: str, base: Path) -> PurePath:
+        """Una ruta relativa, desde el proyecto; salvo que ya lo nombre a el o al taller."""
+        primera = self._pura(ruta.strip()).parts[0] if ruta.strip() else ""
+        if primera == base.name:
+            return self._absoluta(ruta, base.parent)  # "agenda/agenda.py" estando en agenda
+        desde_casa = self._absoluta(ruta)
+        if self.dentro(desde_casa):
+            return desde_casa  # "taller/agenda/agenda.py": ya era desde la carpeta personal
+        return self._absoluta(ruta, base)
 
     # -- autonomia ----------------------------------------------------------------
     def ruta_libre(self, ruta: str) -> bool:
@@ -368,6 +424,8 @@ class Taller:
     def crear(self, nombre: str, descripcion: str = "") -> str:
         carpeta = self.raiz / _slug(nombre)
         if carpeta.exists():
+            if carpeta.is_dir():
+                self.actual = carpeta  # "trabaja en ese": y el siguiente paso suele hacerlo
             return f"Error: ya existe {carpeta}. Elige otro nombre o trabaja en ese."
         carpeta.mkdir(parents=True)
         titulo = " ".join(nombre.split()) or carpeta.name
@@ -378,6 +436,7 @@ class Taller:
             with contextlib.suppress(OSError, subprocess.SubprocessError):
                 self._run([self._git, "init", "-q", str(carpeta)], capture_output=True, timeout=30)
         self._guardar_estado(activo=str(carpeta))
+        self.actual = carpeta
         self._anotar(carpeta, f"Proyecto creado. {descripcion.strip()}".strip())
         return f"Creado {carpeta} (con README.md y git). Es el proyecto activo."
 
@@ -422,6 +481,11 @@ class Taller:
             ultima = self.ultimas(p, 1)
             cuando = f" · ultima vez {ultima[0].split(chr(10))[0]}" if ultima else ""
             lineas.append(f"- {p.name}: {_descripcion(p)}{cuando}")
+        if self.actual is not None and self.actual.is_dir():
+            lineas.append(
+                f"Trabajas ahora en {self.actual.name} ({self.actual}): las rutas relativas y "
+                "los comandos sin carpeta van ahi."
+            )
         activo = self._estado().get("activo")
         if activo and Path(activo).is_dir():
             ultimas = self.ultimas(Path(activo), 2)
@@ -521,7 +585,10 @@ class Taller:
                     "accion": texto("lanzar, ver, parar o listar."),
                     "nombre": texto("Nombre corto para referirse a el, ej. 'juego'."),
                     "comando": texto("Al lanzar: el comando."),
-                    "carpeta": texto("Al lanzar: carpeta desde la que se ejecuta."),
+                    "carpeta": texto(
+                        "Al lanzar: carpeta desde la que se ejecuta. Por defecto, el proyecto "
+                        "en el que trabajas."
+                    ),
                 },
                 requeridos=("accion",),
                 narrar=lambda a: (

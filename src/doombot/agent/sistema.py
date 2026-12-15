@@ -591,7 +591,10 @@ def herramientas(taller: Taller | None = None) -> list[Herramienta]:
             ejecutar,
             {
                 "comando": texto("El comando, tal cual se escribiria en la terminal."),
-                "carpeta": texto("Carpeta desde la que ejecutarlo (opcional)."),
+                "carpeta": texto(
+                    "Carpeta desde la que ejecutarlo. Por defecto, el proyecto del taller en el "
+                    "que trabajas, o ~."
+                ),
             },
             requeridos=("comando",),
             narrar=lambda a: f"Ejecuto: {a.get('comando')}",

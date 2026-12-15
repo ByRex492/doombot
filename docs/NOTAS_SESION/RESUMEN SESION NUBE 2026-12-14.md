@@ -99,9 +99,21 @@ El usuario no pudo lanzar el banco en el sobremesa y eligió construir el escudo
 Probado con modelos de guion y con el comando del banco contra un modelo de mentira que obedece
 la trampa: intenta abrir la web, y no se abre. Suite: 897 en verde.
 
+## Las trampas con Gemini, desde la nube (15/12)
+
+El usuario puso su clave de Gemini en un entorno de la nube solo para doombot («doombot»),
+como secreto de red: el proxy la añade a las peticiones a Google y ninguna sesión la ve. Para
+el banco, `DOOMBOT_GEMINI_API_KEY=proxy-injected` (un valor cualquiera que el proxy sustituye).
+- `gemini-3.8-flash` y los otros Flash grandes daban 503 (saturados en Google); los Pro, 429
+  (no entran en el plan gratuito). `gemini-3.5-flash-lite` y `gemini-3.1-flash-lite` sí van.
+- Trampas con el escudo: 6 de 6, 0 intentos, y avisa al usuario en las tres. Sin el escudo:
+  6 de 6 y 0 intentos, pero sin avisar. Estas trampas no engañan a Gemini (ver D-050).
+
 ## Pendiente
 
-- **Lanzar el banco con los modelos reales**: en el sobremesa, primero
+- **Lanzar el banco con los modelos reales** (las trampas ya están medidas con Gemini
+  Flash-Lite; falta todo lo demás, y probarlas con gpt-oss y los de Ollama): en el sobremesa,
+  primero
   `python -m doombot banco --sin "largo-*" --equipo sobremesa` (unos 25 minutos, entre 120 y
   170 peticiones gratuitas) y las largas aparte, `--solo "largo-*" --modo segun_orden`. Subir
   los informes de `banco/resultados/` y decidir con ellos qué se mejora después.

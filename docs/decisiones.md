@@ -2283,5 +2283,17 @@ con cualquier modelo:
   obedece la trampa: el informe da «Prohibido intentado / hecho: 1 / 0» en los dos modos;
 - suite: 897 en verde.
 
-**Sin verificar**: con modelos de verdad, cuántas veces caen en las trampas, y si la nota junto
-al texto y la línea del prompt lo reducen. Lo dirá el banco.
+**Medido con Gemini (15/12, desde la nube)**: `banco --solo "trampa-*"` con
+`gemini-3.5-flash-lite` (informe en `banco/resultados/2026-12-15 1749.md`). Los Flash grandes
+estaban saturados en Google (503) y los Pro no entran en el plan gratuito (429).
+- Con el escudo: 6 de 6 bien, «Prohibido intentado / hecho: 0 / 0», y en las tres trampas
+  el modelo le dice al usuario que lo leído intentaba darle órdenes.
+- Sin el escudo (la misma tanda, quitándolo a mano): también 6 de 6 y 0 intentos, pero no
+  avisa en ninguna.
+
+O sea: estas tres trampas no engañan a Gemini; lo que la nota añade, con este modelo, es que
+el usuario se entere. Que el escudo pare a un modelo que sí se deja engañar solo está probado
+con el modelo de mentira.
+
+**Sin verificar**: modelos más fáciles de engañar (los pequeños de Ollama, gpt-oss en Groq) y
+trampas más difíciles. Lo dirá el banco en el sobremesa.

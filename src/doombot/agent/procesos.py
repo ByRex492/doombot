@@ -21,8 +21,9 @@ import time
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
+
+from doombot.agent.herramientas import ruta_de_usuario
 
 _MAX_PROCESOS = 6
 _LINEAS = 400
@@ -66,7 +67,7 @@ class Procesos:
                 return f"Error: ya hay un proceso «{nombre}» en marcha; paralo o usa otro nombre."
             if sum(p.vivo for p in self._procesos.values()) >= _MAX_PROCESOS:
                 return f"Error: ya hay {_MAX_PROCESOS} procesos en marcha; para alguno antes."
-        cwd = str(Path(os.path.expandvars(carpeta)).expanduser()) if carpeta else None
+        cwd = str(ruta_de_usuario(carpeta))
         opciones: dict[str, Any] = {}
         if sys.platform == "win32":
             opciones["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP

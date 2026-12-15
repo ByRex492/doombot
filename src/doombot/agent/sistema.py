@@ -17,7 +17,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from doombot.agent.herramientas import Herramienta, booleano, entero, texto
+from doombot.agent.herramientas import Herramienta, booleano, entero, ruta_de_usuario, texto
 
 if TYPE_CHECKING:
     from doombot.agent.taller import Taller
@@ -187,9 +187,7 @@ def _expandir_comodin(patron: str, carpeta: str) -> list[str] | None:
     """
     import itertools
 
-    ruta = _ruta(patron)
-    if not ruta.is_absolute():
-        ruta = (_ruta(carpeta) if carpeta else Path.cwd()) / ruta
+    ruta = ruta_de_usuario(patron, _ruta(carpeta))
     ancla = Path(ruta.anchor)
     try:
         halladas = [
@@ -234,8 +232,8 @@ def _grep_sin_recursion(args: list[str], carpeta: str) -> bool:
 def _rg_sobre_ficheros(args: list[str], carpeta: str) -> bool:
     # rg busca en carpetas enteras -sin ruta, en la actual-: solo mira si se le
     # dan ficheros concretos. Lo mismo que grep -r, con buscar_texto como alternativa.
-    base = _ruta(carpeta) if carpeta else Path.cwd()
-    rutas = [base / _ruta(a) for a in args if not a.startswith("-")]
+    base = _ruta(carpeta)
+    rutas = [ruta_de_usuario(a, base) for a in args if not a.startswith("-")]
     existentes = [r for r in rutas if r.exists()]
     return bool(existentes) and all(r.is_file() for r in existentes)
 
@@ -261,7 +259,7 @@ _REGLAS: dict[str, Callable[[list[str], str], bool]] = {
 
 
 def _ruta(ruta: str) -> Path:
-    return Path(os.path.expandvars(ruta or "~")).expanduser()
+    return ruta_de_usuario(ruta)
 
 
 # -- las funciones ----------------------------------------------------------------
@@ -424,7 +422,7 @@ def ejecutar_comando(
         proceso = runner(
             comando,
             shell=True,
-            cwd=str(_ruta(carpeta)) if carpeta else None,
+            cwd=str(_ruta(carpeta)),
             capture_output=True,
             text=True,
             encoding="utf-8",

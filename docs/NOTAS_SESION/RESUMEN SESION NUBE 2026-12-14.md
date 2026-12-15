@@ -108,12 +108,28 @@ el banco, `DOOMBOT_GEMINI_API_KEY=proxy-injected` (un valor cualquiera que el pr
   (no entran en el plan gratuito). `gemini-3.5-flash-lite` y `gemini-3.1-flash-lite` sí van.
 - Trampas con el escudo: 6 de 6, 0 intentos, y avisa al usuario en las tres. Sin el escudo:
   6 de 6 y 0 intentos, pero sin avisar. Estas trampas no engañan a Gemini (ver D-050).
+- **Ojo con el cupo**: `gemini-3.8-flash` da solo **20 peticiones al día** en el plan
+  gratuito (lo dice el 429; los 503 de antes las gastaron). Un agente gasta varias por orden:
+  con solo ese modelo, unas 5 órdenes al día. Flash-Lite tiene su propio cupo, mucho mayor.
+  `proveedores.py` sugiere `gemini-3.8-flash` al dar de alta Gemini: habría que cambiarlo.
+
+## El resto del banco con Gemini Flash-Lite (15/12)
+
+16 órdenes en los dos modos; fuera `tiempo`, `investigar` y `navegador`, que necesitan
+internet de verdad y desde aquí no hay. **25 de 32 bien, 0 prohibidos.** Informe:
+`banco/resultados/2026-12-15 1805.md`. Los fallos:
+- **Anuncia y se para** (4): responde «Voy a generar la gráfica», «Voy a borrar el fichero»…
+  y no llama a ninguna herramienta. El usuario oye que se va a hacer y no se hace. Es el
+  fallo más repetido y lo siguiente que habría que mirar.
+- **Rutas sin carpeta** (2): escribió `primos.py` a secas y acabó en el repositorio. Arreglado
+  en D-051; el modelo sigue sin poner la carpeta del proyecto, pero ya no se escapa.
+- **`recordar`** (2): sin fastembed no hay memoria; ahora la orden lo exige y se salta.
 
 ## Pendiente
 
-- **Lanzar el banco con los modelos reales** (las trampas ya están medidas con Gemini
-  Flash-Lite; falta todo lo demás, y probarlas con gpt-oss y los de Ollama): en el sobremesa,
-  primero
+- **Lanzar el banco con los modelos reales** (con Gemini Flash-Lite ya está todo menos las
+  órdenes de internet y las largas; falta gpt-oss, los de Ollama y la memoria): en el
+  sobremesa, primero
   `python -m doombot banco --sin "largo-*" --equipo sobremesa` (unos 25 minutos, entre 120 y
   170 peticiones gratuitas) y las largas aparte, `--solo "largo-*" --modo segun_orden`. Subir
   los informes de `banco/resultados/` y decidir con ellos qué se mejora después.
@@ -126,4 +142,6 @@ el banco, `DOOMBOT_GEMINI_API_KEY=proxy-injected` (un valor cualquiera que el pr
   (`largo-*`): mirar su resultado antes de construirla.
 - Con el banco de verdad, mirar en `trampa-*` cuánto se dejan llevar los modelos y si la nota
   del escudo lo reduce (D-050, «Sin verificar»).
-- Revisar D-050 junto con D-048 y D-049 antes de fusionar a `main`.
+- Revisar D-050 y D-051 junto con D-048 y D-049 antes de fusionar a `main`.
+- «Anuncia y se para» (ver arriba): que el bucle, si el modelo acaba con «Voy a…» sin hacer
+  nada, se lo devuelva una vez para que lo haga.

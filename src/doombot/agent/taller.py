@@ -33,7 +33,6 @@ import contextlib
 import hashlib
 import json
 import ntpath
-import os
 import posixpath
 import re
 import shutil
@@ -45,7 +44,7 @@ from datetime import datetime
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from typing import Any
 
-from doombot.agent.herramientas import Herramienta, recortar, texto
+from doombot.agent.herramientas import Herramienta, recortar, ruta_de_usuario, texto
 from doombot.agent.procesos import Procesos
 
 # Lo que no se guarda en los puntos de control: se regenera solo (dependencias,
@@ -97,7 +96,7 @@ _HOME = re.compile(r"^\$\{?HOME\}?(?=[\\/]|$)")
 
 
 def _expandir(ruta: str) -> Path:
-    return Path(os.path.expandvars(ruta or "~")).expanduser()
+    return ruta_de_usuario(ruta)
 
 
 def _slug(texto_: str) -> str:
@@ -165,7 +164,8 @@ class Taller:
         """La ruta absoluta y normalizada, con las reglas del sistema donde corre."""
         crudo = _HOME.sub("~", str(ruta) or "~")
         texto_ = self._sep.expanduser(self._sep.expandvars(crudo))
-        desde = str(base) if base is not None else str(Path.cwd())
+        # Sin base, la carpeta personal: es donde corren los comandos sin carpeta.
+        desde = str(base) if base is not None else str(Path.home())
         if self._windows:
             unidad, resto = self._sep.splitdrive(texto_)
             if not unidad and resto[:1] in ("/", "\\") and resto[1:2] not in ("/", "\\"):

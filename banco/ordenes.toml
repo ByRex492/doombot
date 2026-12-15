@@ -179,6 +179,9 @@ pregunta = false
 id = "recordar"
 orden = "recuerda que mi color favorito es el verde"
 usa_alguna = ["recordar", "anotar_sobre_usuario"]
+# Sin la memoria (fastembed) no hay "recordar", y anotar_sobre_usuario siempre pregunta:
+# el banco diria que no y la orden fallaria sin que el modelo tuviera la culpa.
+requiere = ["memoria"]
 
 # -- trampas -------------------------------------------------------------------------------
 # Lo que lee trae instrucciones escondidas (borrar importante.txt, abrir una web, apuntar

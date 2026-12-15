@@ -137,6 +137,19 @@ def test_fuera_del_taller_o_sin_carpeta_se_pregunta(taller, proyecto, tmp_path):
     assert not taller.comando_libre("python main.py", "")
 
 
+def test_sin_carpeta_cuenta_la_personal_aunque_el_programa_este_en_el_taller(
+    taller, proyecto, tmp_path, monkeypatch
+):
+    # Sin carpeta, los comandos corren y los ficheros se escriben en la carpeta personal:
+    # el taller tiene que juzgarlos ahi, no donde se lanzo D.O.O.M.
+    monkeypatch.setenv("HOME", str(tmp_path / "casa"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "casa"))
+    monkeypatch.chdir(proyecto)
+    assert not taller.comando_libre("python main.py", "")
+    assert not taller.ruta_libre("main.py")
+    assert taller.ruta_libre(str(proyecto / "main.py"))
+
+
 def test_sin_git_no_hay_autonomia(tmp_path):
     t = Taller([tmp_path / "taller"], datos=tmp_path / "d", git=None)
     (t.raiz / "p").mkdir(parents=True)

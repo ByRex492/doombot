@@ -2297,3 +2297,36 @@ con el modelo de mentira.
 
 **Sin verificar**: modelos más fáciles de engañar (los pequeños de Ollama, gpt-oss en Groq) y
 trampas más difíciles. Lo dirá el banco en el sobremesa.
+
+---
+
+## D-051 — Una ruta sin carpeta es de la carpeta personal, no de la del programa
+
+**Contexto.** 15/12/2026, primer banco completo con un modelo de verdad (Gemini Flash-Lite,
+desde la nube). En `primos`, el modelo creó el proyecto en el taller y luego escribió
+`primos.py` a secas. Las herramientas resolvían una ruta relativa contra la carpeta del
+proceso, que es desde donde se lanzó D.O.O.M: el fichero acabó en el repositorio, fuera del
+entorno apartado del banco. En el PC del usuario habría acabado en la carpeta del programa.
+Los comandos sin `carpeta` también corrían ahí.
+
+**Decisión.** `herramientas.ruta_de_usuario`, la única que convierte lo que escribe el modelo
+en una ruta: `~` y `$VARIABLES` expandidas, y lo relativo, contra la carpeta personal (o la
+carpeta que se dé, para los comodines de un comando). Vacía, la carpeta personal, que es lo que
+ya decían las descripciones («por defecto ~»). La usan los ficheros y comandos de `sistema`,
+el taller (que juzga sin carpeta contra la personal, igual que donde de verdad se ejecuta) y
+los procesos en segundo plano.
+
+**Descartado.**
+- Rechazar las rutas relativas con un error que pida la ruta completa. Ayudaría al modelo a
+  no perderse (ver abajo), pero cambia lo que el modelo puede hacer, no solo dónde cae; se
+  decide con más resultados del banco.
+- Cambiar la carpeta del proceso a la personal al arrancar: afectaría a todo D.O.O.M, no solo
+  al agente.
+
+**Lo que no arregla.** El modelo sigue creyendo que, tras crear un proyecto, lo relativo va
+dentro: escribió `~/primos.py` y le dijo al usuario que lo había dejado «en tu taller». Ahora
+es inofensivo (ejecutarlo fuera del taller se pregunta), pero la orden falla.
+
+**Verificado**: tres pruebas nuevas que fallan con el código anterior (fichero, comando y
+taller sin carpeta con el programa lanzado desde otra); la suite entera en verde; y
+`primos` y `primos-cambio` otra vez con Gemini: no queda nada fuera del entorno del banco.

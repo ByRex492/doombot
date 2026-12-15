@@ -80,6 +80,46 @@ def test_escribir_solo_pregunta_si_sobrescribe_o_es_delicado(tmp_path):
     assert confirmar({"ruta": str(tmp_path / "autostart" / "x.desktop"), "contenido": "x"})
 
 
+@pytest.fixture
+def lanzado_desde_otra(tmp_path, monkeypatch) -> Path:
+    """La carpeta personal y la del proceso, separadas: D.O.O.M lanzado desde la suya."""
+    casa, programa = tmp_path / "casa", tmp_path / "doombot"
+    casa.mkdir()
+    programa.mkdir()
+    monkeypatch.setenv("HOME", str(casa))
+    monkeypatch.setenv("USERPROFILE", str(casa))
+    monkeypatch.chdir(programa)
+    return casa
+
+
+def test_una_ruta_sin_carpeta_es_de_la_personal_no_de_la_del_programa(lanzado_desde_otra):
+    # Visto en el banco (15/12/2026): "primos.py" a secas acababa en la carpeta del programa.
+    sistema.escribir_fichero("primos.py", "print(2)")
+    assert (lanzado_desde_otra / "primos.py").read_text(encoding="utf-8") == "print(2)"
+    assert not (Path.cwd() / "primos.py").exists()
+    assert "print(2)" in sistema.leer_fichero("primos.py")
+    assert "primos.py" in sistema.listar_directorio("")
+
+
+def test_un_comando_sin_carpeta_corre_en_la_personal(lanzado_desde_otra):
+    vistos = {}
+
+    def runner(cmd, **kw):
+        vistos.update(kw)
+        return subprocess.CompletedProcess(cmd, 0, stdout="ok", stderr="")
+
+    sistema.ejecutar_comando("python primos.py", runner=runner)
+    assert vistos["cwd"] == str(lanzado_desde_otra)
+
+
+def test_los_comodines_relativos_siguen_siendo_de_su_carpeta(lanzado_desde_otra, tmp_path):
+    otra = tmp_path / "otra"
+    otra.mkdir()
+    (otra / "credentials.json").write_text("{}")
+    assert not sistema.es_solo_lectura("cat *.json", str(otra))
+    assert sistema.es_solo_lectura("cat *.json")  # en la personal no hay ninguno
+
+
 def test_leer_algo_sensible_se_confirma(tmp_path):
     confirmar = next(h for h in sistema.herramientas() if h.nombre == "leer_fichero").pregunta
     assert confirmar({"ruta": str(tmp_path / "notas.txt")}) is None

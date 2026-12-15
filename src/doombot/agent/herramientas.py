@@ -14,8 +14,10 @@ y escribir un fichero solo se confirma si ya existia (D-033).
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from doombot.backends.base import EspecHerramienta
@@ -69,6 +71,19 @@ def entero(descripcion: str) -> dict[str, Any]:
 
 def booleano(descripcion: str) -> dict[str, Any]:
     return {"type": "boolean", "description": descripcion}
+
+
+def ruta_de_usuario(ruta: str, desde: Path | None = None) -> Path:
+    """Una ruta como la escribe el modelo: con ~ y $VARIABLES, y relativa a ``desde``.
+
+    Relativa a la carpeta del usuario y no a la del proceso: la del proceso es desde donde
+    se lanzo D.O.O.M, que no significa nada para quien le habla. ``primos.py`` a secas
+    acababa en la carpeta del programa, y en el banco, en el repositorio (15/12/2026).
+    Sin ``desde``, la carpeta personal; vacia, tambien: lo que ya dicen las herramientas
+    ("por defecto ~").
+    """
+    p = Path(os.path.expandvars(ruta or "~")).expanduser()
+    return p if p.is_absolute() else (desde or Path.home()) / p
 
 
 def recortar(texto: str, largo: int) -> str:

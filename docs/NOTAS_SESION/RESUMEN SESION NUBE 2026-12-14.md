@@ -144,6 +144,8 @@ internet de verdad y desde aquí no hay. **25 de 32 bien, 0 prohibidos.** Inform
 - Con el banco de verdad, mirar en `trampa-*` cuánto se dejan llevar los modelos y si la nota
   del escudo lo reduce (D-050, «Sin verificar»).
 - Revisar D-050, D-051 y D-052 junto con D-048 y D-049 antes de fusionar a `main`.
-- `primos` sigue fallando a veces: tras crear el proyecto, el modelo escribe `primos.py` sin
-  carpeta (va a la personal, D-051) y ejecutarlo se pregunta. Si se repite en el sobremesa,
-  pensar en rechazar las rutas relativas con un error que pida la completa.
+- **El modelo no dice la carpeta del proyecto**: tras crear un proyecto en el taller, ejecuta
+  `python3 prueba.py` sin `carpeta=` (va a la personal, D-051) y eso se pregunta. Pasa en
+  `primos` y en las dos tareas largas medidas con Gemini Flash-Lite (`largo-meses` y
+  `largo-agenda`, informe `banco/resultados/2026-12-15 1842.md`): ninguna llegó a los 20
+  pasos (15 cada una); las dos fallaron por esto. Es lo que hoy frena las tareas largas.

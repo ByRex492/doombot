@@ -50,7 +50,7 @@ class Skill:
 
 
 # -- leer SKILL.md ------------------------------------------------------------------------
-def _cabecera(texto: str) -> tuple[dict[str, Any], str]:
+def cabecera(texto: str) -> tuple[dict[str, Any], str]:
     """Frontmatter YAML sencillo: claves de primer nivel y un nivel de ``metadata``.
 
     No es un parser de YAML completo -no hace falta, y asi no se añade una
@@ -77,7 +77,7 @@ def _cabecera(texto: str) -> tuple[dict[str, Any], str]:
 
 
 def leer_skill(carpeta: Path) -> Skill:
-    datos, cuerpo = _cabecera((carpeta / "SKILL.md").read_text(encoding="utf-8"))
+    datos, cuerpo = cabecera((carpeta / "SKILL.md").read_text(encoding="utf-8"))
     nombre = str(datos.get("name", ""))
     if not _NOMBRE.match(nombre) or nombre != carpeta.name or nombre == GLOBAL:
         raise ValueError(f"name {nombre!r} no valido o distinto de la carpeta {carpeta.name!r}")

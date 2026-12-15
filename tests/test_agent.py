@@ -144,6 +144,10 @@ def test_el_empujon_es_uno_solo_por_orden():
         "Voy a necesitar que me digas la ciudad, ¿cuál?",
         "Los primos son 2, 3 y 5. Si quieres, luego voy a por más, pero dime.",
         "No puedo borrarlo: no me has dado permiso.",
+        # Con "ahora", pero sin un verbo de hacer delante o detras (D-055).
+        "Ahora mismo hace 15 grados en Madrid.",
+        "Creo que ahora va bien.",
+        "El programa ahora imprime TODO BIEN.",
     ],
 )
 def test_una_respuesta_de_verdad_no_se_empuja(respuesta):
@@ -163,6 +167,10 @@ def test_una_respuesta_de_verdad_no_se_empuja(respuesta):
         "Hecho el fichero. Ahora voy a ejecutarlo para probarlo.",
         "I'll open it now.",
         "Let me check that for you.",
+        # En presente, sin haberlo hecho: medido con Gemini al guardar una rutina (D-055).
+        "Guardo ahora mismo la rutina para que se ejecute de lunes a viernes a las 8:00.",
+        "Vale, lo apunto enseguida.",
+        "Ahora mismo lo guardo.",
     ],
 )
 def test_que_cuenta_como_anuncio(texto):

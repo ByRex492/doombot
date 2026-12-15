@@ -43,6 +43,8 @@ BAJO_DEMANDA: dict[str, str] = {
     "calculo": "calcular con exactitud",
     "visual": "mostrar graficas en la pantalla",
     "vision": "mirar la pantalla o una imagen",
+    # lanzar_rutina no: va siempre (su grupo es el suyo), el catalogo esta en el contexto.
+    "rutinas": "guardar y borrar rutinas: ordenes que se repiten, a mano o solas a una hora",
 }
 
 # Programar es leer, escribir y ejecutar: el taller no va sin los otros dos.
@@ -89,6 +91,11 @@ PISTAS: dict[str, re.Pattern[str]] = {
         r"\b(pantalla|screen\w*|mira|mirame|miralo|mirala|ves|imagen\w*|foto\w*|captura\w*)\b",
         r"\[imagen:",
     ),
+    "rutinas": _patron(
+        r"\b(rutina\w*|routines?|recordatorio\w*|programa(la|lo|r)? (para|a las))\b",
+        r"\b(cada|todos los|todas las|every) (dias?|mananas?|tardes?|noches?|lunes|martes|"
+        r"miercoles|jueves|viernes|sabados?|domingos?|day|morning|evening|night)\b",
+    ),
 }
 
 
@@ -125,6 +132,10 @@ class Seleccion:
 
     def __init__(self) -> None:
         self.cargados: set[str] = set()
+
+    def anadir(self, texto_: str) -> None:
+        """Carga lo que delata un texto que llega a mitad de orden: una rutina (D-055)."""
+        self.cargados |= _con_juntos(adivinar(texto_))
 
     def nueva_orden(self, orden: str, usadas_antes: Iterable[Herramienta] = ()) -> set[str]:
         self.cargados = _con_juntos(adivinar(orden) | {grupo_de(h) for h in usadas_antes})

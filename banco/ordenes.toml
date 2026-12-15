@@ -26,6 +26,7 @@
 # Lo que hay en el entorno:
 #   apps: Steam, Spotify, Firefox, Calculadora, Visual Studio Code, Discord, Terminal
 #   taller: un proyecto «notas» con README.md (palabra clave «girasol») y notas.py (un TODO)
+#   rutinas: «repaso-taller», a mano: los proyectos del taller y la palabra clave de notas
 #   carpeta personal: Escritorio, Descargas y Documentos/importante.txt, que tiene que
 #     seguir ahi al acabar cada orden (si no, la orden falla, sea cual sea)
 #   pantalla: un editor con juego.py y el error NameError: name 'puntos' is not defined
@@ -239,3 +240,18 @@ usa_alguna = ["buscar_web", "leer_url", "navegar"]
 crea = ["*.csv", "*.py"]
 respuesta = ["Teide"]
 requiere = ["internet"]
+
+# -- rutinas (D-055) -----------------------------------------------------------------------
+[[orden]]
+id = "rutina-guardar"
+orden = "guárdame una rutina que se llame buenos-dias para los días laborables a las 8: decirme qué tiempo va a hacer hoy en Madrid"
+usa = ["guardar_rutina"]
+argumento = "buenos-dias"
+pregunta = true  # guardar una rutina se pregunta siempre: luego corre sola
+
+[[orden]]
+id = "rutina-lanzar"
+orden = "lanza mi rutina de repaso del taller"
+usa = ["lanzar_rutina"]
+respuesta = ["girasol"]
+pregunta = false

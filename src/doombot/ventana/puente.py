@@ -25,10 +25,12 @@ from __future__ import annotations
 import contextlib
 import itertools
 import json
+import logging
 import queue
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +41,10 @@ _ESPERA_CIERRE = 5.0
 # Lo que tarda el usuario en contestar una confirmacion antes de darla por
 # negada. Generoso: puede estar leyendo la segunda opinion.
 _ESPERA_PERMISO = 600.0
+# Cada cuanto mira el reloj si toca alguna rutina (D-055).
+_CADA_RELOJ = 20.0
+
+log = logging.getLogger(__name__)
 
 
 def _releer_env() -> None:
@@ -93,6 +99,7 @@ class Puente:
         taller: Any = None,
         voz: Any = None,
         ojos: Any = None,
+        rutinas: Any = None,
     ) -> None:
         self._montar = montar
         # El perfil y los recuerdos (D-043): los usa el agente en cada orden y
@@ -126,6 +133,12 @@ class Puente:
         self._permisos: dict[int, queue.Queue[bool]] = {}
         self._cerrado = False
         self._desfasado = False
+        # Las rutinas (D-055): el reloj las lanza a su hora mientras la ventana esta abierta.
+        self._rutinas_inyectadas = rutinas
+        self._reloj: threading.Thread | None = None
+        self._parar_reloj = threading.Event()
+        # Una orden empieza desde la ventana, la voz o el reloj: que no empiecen dos.
+        self._lock_orden = threading.Lock()
 
     def _conectar(self, ventana: Any) -> None:
         self._ventana = ventana
@@ -140,20 +153,32 @@ class Puente:
         texto = (texto or "").strip()
         if not texto:
             return {"ok": False}
+        return self._empezar(texto, texto)
+
+    def _empezar(self, orden: str, visto: str, *, oido: bool = False) -> dict[str, Any]:
+        """Una orden al agente: ``orden`` es lo que recibe, ``visto`` lo que sale en el chat.
+
+        Son distintos en una rutina (D-055): el agente recibe sus instrucciones, y en el
+        chat sale «⏰ Rutina buenos-dias». Con ``oido``, la ventana la pinta como si se la
+        hubieran dicho: no la ha escrito nadie en la linea de ordenes.
+        """
         if self._montaje is None:
             return {"ok": False, "error": "El agente no esta montado."}
-        if self._ocupado.is_set():
-            return {"ok": False, "error": "Sigo con la orden anterior."}
-        self._ocupado.set()
+        with self._lock_orden:
+            if self._ocupado.is_set():
+                return {"ok": False, "error": "Sigo con la orden anterior."}
+            self._ocupado.set()
         nueva = self._conv is None
         if nueva:
             modo = self._montaje.modos.actual if self._montaje.modos else "global"
-            self._conv = self._historial.nueva(texto, self._carpeta_nueva, modo)
-        self._conv["registro"].append({"tipo": "tu", "texto": texto})
+            self._conv = self._historial.nueva(visto, self._carpeta_nueva, modo)
+        self._conv["registro"].append({"tipo": "tu", "texto": visto})
         if nueva:
             # Que aparezca en la lista ya, no al acabar la orden.
             self._historial.guardar(self._conv)
-        self._hilo.submit(self._ejecutar, texto)
+        if oido:
+            self._emitir("oido", texto=visto)
+        self._hilo.submit(self._ejecutar, orden)
         return {"ok": True, "id": self._conv["id"]}
 
     def responder(self, id_: int, si: bool) -> None:
@@ -380,6 +405,81 @@ class Puente:
 
     def taller(self) -> dict[str, Any]:
         return self._taller.info()
+
+    # -- rutinas (D-055) ------------------------------------------------------------
+    @property
+    def _rutinas(self) -> Any:
+        if self._rutinas_inyectadas is None:
+            from doombot.agent.rutinas import Rutinas
+
+            self._rutinas_inyectadas = Rutinas()
+        return self._rutinas_inyectadas
+
+    def rutinas(self) -> dict[str, Any]:
+        """Las que hay, para pintarlas en la ventana (le toca a ``capa/hud``)."""
+        return {
+            "carpeta": str(self._rutinas.carpeta),
+            "rutinas": [
+                {"id": r.id, "descripcion": r.descripcion, "cuando": str(r.cuando), "voz": r.voz}
+                for r in self._rutinas.todas().values()
+            ],
+            "errores": dict(self._rutinas.errores),
+        }
+
+    def lanzar_rutina(self, nombre: str) -> dict[str, Any]:
+        """El boton de una rutina: como pedirla, pero sin pasar por el modelo para elegirla."""
+        from doombot.agent.rutinas import nombre_de
+
+        r = self._rutinas.todas().get(nombre_de(nombre))
+        if r is None:
+            return {"ok": False, "error": f"No hay ninguna rutina «{nombre}»."}
+        return self._lanzar(r)
+
+    def _lanzar(self, r: Any, programada: datetime | None = None) -> dict[str, Any]:
+        from doombot.agent.rutinas import orden_de
+
+        visto = f"⏰ Rutina «{r.id}»" + (f" ({programada:%H:%M})" if programada else "")
+        if self._ocupado.is_set():
+            # Antes de tocar _por_voz: es de la orden en curso, que quiza llego hablando.
+            return {"ok": False, "error": "Sigo con la orden anterior."}
+        # Solo la que se lanza sola habla: con el boton, el usuario esta mirando.
+        self._por_voz = bool(programada and r.voz and self._voz is not None)
+        resultado = self._empezar(orden_de(r, programada=programada is not None), visto, oido=True)
+        if not resultado.get("ok"):
+            self._por_voz = False
+        elif programada is not None:
+            self._rutinas.hecha(r.id, programada)
+        return resultado
+
+    def _arrancar_reloj(self) -> None:
+        if self._reloj is not None:
+            return
+
+        def latir() -> None:
+            while not self._parar_reloj.wait(_CADA_RELOJ):
+                try:
+                    self._tic()
+                except Exception:  # noqa: BLE001 - el reloj no se para por una rutina rota
+                    log.exception("El reloj de las rutinas ha fallado")
+
+        self._reloj = threading.Thread(target=latir, name="rutinas-reloj", daemon=True)
+        self._reloj.start()
+
+    def _tic(self, ahora: datetime | None = None) -> None:
+        """Lanza la rutina que toque, si el agente esta libre. Hilo del reloj."""
+        if self._montaje is None or self._cerrado:
+            return
+        lanzar, saltadas = self._rutinas.debidas(ahora)
+        for r, cita in saltadas:
+            self._emitir(
+                "aviso",
+                texto=f"No he lanzado la rutina «{r.id}» de las {cita:%H:%M}: llegaba con más "
+                "de dos horas de retraso (D.O.O.M estaba cerrado u ocupado).",
+            )
+        # Ocupado, o esperando un permiso: la rutina espera al siguiente latido.
+        if lanzar and not self._ocupado.is_set() and not self._permisos:
+            r, cita = lanzar[0]
+            self._lanzar(r, programada=cita)
 
     # -- vision (D-047) -----------------------------------------------------------
     def _ojos(self) -> Any:
@@ -628,6 +728,7 @@ class Puente:
         # evaluate_js ahora, esperaria a un bucle de GTK que ya no atiende.
         self._ventana = None
         self._cola_ui.put(None)
+        self._parar_reloj.set()
         self.parar()
         if self._voz is not None:
             with contextlib.suppress(Exception):
@@ -663,12 +764,14 @@ class Puente:
                     memoria=self._memoria,
                     taller=self._taller,
                     ojos=self._ojos(),
+                    rutinas=self._rutinas,
                 )
             except ValueError as e:
                 return {"ok": False, "error": str(e)}
             self._montaje.agente.observar = lambda evento, datos: self._emitir(evento, **datos)
             self._con_nota_de_voz()
             self._activar_proyecto()
+            self._arrancar_reloj()
 
         cerebro = self._montaje.agente.cerebro
         modelos = (

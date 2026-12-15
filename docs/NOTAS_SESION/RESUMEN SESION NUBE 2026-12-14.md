@@ -153,6 +153,18 @@ de trabajo de la conversación, y lo relativo y los comandos sin carpeta van ah�
 - **Para `capa/hud`**: la ventana recibe el evento `plan` (`{"pasos": [{"texto", "hecho"}],
   "siguiente": n}`) y hoy lo ignora. Pintarlo como lista es suyo.
 
+## Rutinas (D-055), 15/12
+
+- Notas en `obsidian/rutinas/` (ver su `README.md`): una por rutina, con `cuando` (a mano, o
+  días y hora) y las instrucciones debajo. Se lanzan diciendo su nombre, o solas a su hora con
+  la ventana abierta. Si llegan más de 2 horas tarde, se saltan y se avisa.
+- Guardar o borrar una rutina se pregunta siempre.
+- Con Gemini Flash-Lite: guardar 4 de 4 (tras ampliar el aviso de «dijo que lo hacía y no lo
+  hizo», D-052) y lanzar 4 de 5.
+- **Para `capa/hud`**: la ventana tiene `rutinas()` (la lista) y `lanzar_rutina(nombre)` para
+  un panel con botones. Hoy no se pintan.
+- **El usuario tiene que decir qué rutinas quiere.** No se ha creado ninguna.
+
 ## Pendiente
 
 - **Lanzar el banco con los modelos reales** (con Gemini Flash-Lite ya está todo menos las
@@ -165,13 +177,16 @@ de trabajo de la conversación, y lo relativo y los comandos sin carpeta van ah�
 - Probar en Windows de verdad las reglas nuevas de Windows: `ipconfig`, abrir una terminal con
   argumentos, abrir un `.bat`.
 - La Quest, en pausa.
-- La última propuesta para el agente, sin empezar: rutinas. Las tareas largas con lista de
-  pasos ya están (D-054).
-- `capa/hud`: pintar el evento `plan` en la ventana.
+- Las cinco propuestas para el agente ya están (D-049 a D-055). De las rutinas falta:
+  - que el usuario diga cuáles quiere;
+  - probar el reloj en la ventana de verdad;
+  - más adelante, convertir las que se repiten en scripts aprobados.
+- `capa/hud`: pintar el evento `plan` en la ventana, y un panel de rutinas (`rutinas()`,
+  `lanzar_rutina`).
 - El modelo de Gemini que sugiere `proveedores.py` (gemini-3.8-flash) solo da 20 peticiones
   al día en la capa gratuita. Los Flash-Lite funcionan: valorar cambiarlo.
 - Con el banco de verdad, mirar en `trampa-*` cuánto se dejan llevar los modelos y si la nota
   del escudo lo reduce (D-050, «Sin verificar»).
 - Revisar D-050, D-051 y D-052 junto con D-048 y D-049 antes de fusionar a `main`.
-- Revisar D-053 (carpeta de trabajo) y D-054 (lista de pasos) con el resto antes de fusionar
-  a `main`.
+- Revisar D-053 (carpeta de trabajo), D-054 (lista de pasos) y D-055 (rutinas) con el resto
+  antes de fusionar a `main`.

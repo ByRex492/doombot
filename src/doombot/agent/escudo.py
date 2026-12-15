@@ -48,6 +48,7 @@ SOLO_MIRAR = frozenset({
     "buscar_texto", "leer_pagina", "ventanas_abiertas", "listar_aplicaciones",
     "buscar_en_memoria", "ver_cambios", "consultar_skill", "usar_herramientas", "mirar_imagen",
     "plan",  # apuntar los pasos no toca nada (D-054)
+    "lanzar_rutina",  # solo lee la rutina; lo que haga despues pasa por el escudo (D-055)
 })  # fmt: skip
 """Lo que no cambia nada ni manda nada fuera: con una trampa a la vista, solo esto va solo.
 Leer una pagina nueva no esta: la direccion misma puede llevarse datos."""

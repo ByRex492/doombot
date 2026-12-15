@@ -25,6 +25,7 @@ from doombot.agent.graficas import Graficas
 from doombot.agent.herramientas import recortar
 from doombot.agent.memoria import FUERA, Memoria
 from doombot.agent.plan import Plan
+from doombot.agent.rutinas import Rutinas
 from doombot.agent.seleccion import Seleccion
 from doombot.agent.sistema import herramientas as herramientas_sistema
 from doombot.agent.skills import GLOBAL, Modos
@@ -226,12 +227,15 @@ def _leido_internet(agente: Agente) -> bool:
     return agente.ha_usado(_DE_INTERNET, salvo=("abrir_en_navegador",))
 
 
-def _conectar_contexto(agente: Agente, memoria: Memoria | None, taller: Taller | None) -> None:
+def _conectar_contexto(
+    agente: Agente, memoria: Memoria | None, taller: Taller | None, rutinas: Rutinas | None = None
+) -> None:
     """Lo que entra en el prompt de cada orden, y lo que se apunta al acabarla.
 
     La memoria (D-043): personalidad, perfil y los recuerdos que vengan a
     cuento, contando de cuales se acuerda. El taller (D-045): sus proyectos y
-    el diario del activo; al acabar, el diario de cada proyecto tocado.
+    el diario del activo; al acabar, el diario de cada proyecto tocado. Las
+    rutinas (D-055): cuales hay, para lanzarlas por su nombre.
     """
     fuentes: list[Callable[[str], str]] = []
     if memoria is not None:
@@ -257,6 +261,8 @@ def _conectar_contexto(agente: Agente, memoria: Memoria | None, taller: Taller |
 
         fuentes.append(del_taller)
         agente.al_terminar = lambda tarea, informe: taller.terminar_orden(tarea, informe.respuesta)
+    if rutinas is not None:
+        fuentes.append(lambda tarea: rutinas.contexto())
     if fuentes:
         agente.contexto = lambda tarea: "\n\n".join(t for f in fuentes if (t := f(tarea)))
 
@@ -282,6 +288,8 @@ class Montaje:
     """El perfil y los recuerdos (D-043), o None si no se monto con memoria."""
     taller: Any = None
     """Los proyectos de codigo, con autonomia y deshacer (D-045), o None."""
+    rutinas: Any = None
+    """Las ordenes guardadas, a mano o a una hora (D-055)."""
 
     def abiertas(self) -> list[str]:
         """Lo que el agente ha abierto en esta sesion: apps y paginas."""
@@ -306,6 +314,7 @@ def montar(
     ojos: Ojos | None = None,
     apps: Aplicaciones | None = None,
     web: Web | None = None,
+    rutinas: Rutinas | None = None,
 ) -> Montaje:
     """Monta el agente. ``ValueError`` si el cerebro elegido no se puede usar.
 
@@ -324,6 +333,8 @@ def montar(
     # mostrar_grafica solo existe donde hay donde pintar (la ventana, D-037).
     graficas = Graficas(pantalla).herramientas() if pantalla is not None else []
     plan = Plan()
+    # Las rutinas (D-055): las lanza el modelo a mano, y la ventana a su hora con las mismas.
+    rutinas = rutinas if rutinas is not None else Rutinas()
     todas = [
         *herramientas_sistema(taller),
         *apps.herramientas(),
@@ -332,6 +343,7 @@ def montar(
         *graficas,
         *(taller.herramientas() if taller is not None else []),
         plan.herramienta(),
+        *rutinas.herramientas(),
         *(ojos.herramientas() if ojos is not None else []),
     ]
     system_base = system_prompt(
@@ -349,7 +361,13 @@ def montar(
     agente.plan = plan  # la lista de pasos de una tarea larga (D-054)
     if not cfg.agent_todas_herramientas:
         agente.seleccion = Seleccion()
-    _conectar_contexto(agente, memoria, taller)
+
+        def al_lanzar(instrucciones: str) -> None:
+            if agente.seleccion is not None:
+                agente.seleccion.anadir(instrucciones)
+
+        rutinas.al_lanzar = al_lanzar
+    _conectar_contexto(agente, memoria, taller, rutinas)
     if ojos is not None:
         ojos.leido_fuera = lambda: _leido_fuera(agente)
         ojos.avisar = lambda texto_: agente.narrar("comentario", texto_)
@@ -385,6 +403,7 @@ def montar(
         cfg=cfg,
         memoria=memoria,
         taller=taller,
+        rutinas=rutinas,
     )
     # Arranca en el modo global: todas las herramientas y los expertos (D-038).
     montaje.modos = Modos(montaje)

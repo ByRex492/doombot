@@ -72,8 +72,8 @@ def test_iniciar_dice_con_que_cerebro_se_queda():
     assert info["ok"] and info["modelos"] == ["guion/guion"]
     # 19 del agente (con editar_fichero y buscar_texto) + calcular + mostrar_grafica (hay
     # pantalla) + aprender y consultar_skill + anotar_sobre_usuario (el perfil, D-043) + las 4
-    # del taller (D-045) + plan (D-054)
-    assert info["herramientas"] == 29
+    # del taller (D-045) + plan (D-054) + lanzar, guardar y borrar rutinas (D-055)
+    assert info["herramientas"] == 32
     assert info["memoria"] == {"activa": False, "motivo": "", "recuerdos": 0}
     assert info["taller"]["autonomo"] and info["taller"]["proyectos"] == []
     puente._cerrar()

@@ -281,7 +281,8 @@ def test_sin_memoria_el_agente_no_tiene_estas_herramientas():
     m = montar(narrar=lambda *a: None, confirmar=lambda p: True, cerebro_=Guion())
     assert "recordar" not in m.agente.herramientas
     assert "anotar_sobre_usuario" not in m.agente.system
-    assert m.agente.contexto is None
+    # Solo el de las rutinas (D-055), que sin ninguna guardada no dice nada.
+    assert m.agente.contexto("hola") == ""
 
 
 def test_recordar_tras_leer_una_pagina_pide_permiso(memoria):

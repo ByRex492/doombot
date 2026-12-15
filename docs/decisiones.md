@@ -2493,3 +2493,96 @@ los pasos (`pasos=`, uno por línea) y marca cada uno al acabarlo (`hecho=N`).
 
 **Sin verificar.** Con los modelos del sobremesa (gpt-oss, los de Ollama), si la usan más o
 menos. Y la ventana: el evento `plan` llega, pero pintarlo es de `capa/hud`.
+
+## D-055 — Rutinas: órdenes guardadas que se lanzan por su nombre o a una hora
+
+**Contexto.** 15/12/2026. La mejora 4 de las propuestas para el agente, y la idea 1 del
+traspaso de octubre: «rutinas propias de D.O.O.M: instrucciones guardadas en
+`obsidian/rutinas/`, lanzadas a mano o a una hora; después, convertir las que se repiten en
+scripts aprobados». n8n quedó descartado entonces (el del portátil es del trabajo). Esto es
+la primera parte. El usuario aún no ha dicho qué rutinas quiere: se construye el mecanismo, y
+las rutinas las escribe él.
+
+**Decisión.** (`agent/rutinas.py`)
+- **Una rutina es una nota de `obsidian/rutinas/`**: el nombre del fichero es el de la
+  rutina, y la cabecera trae `description`, `cuando` y `voz`; debajo, las instrucciones, como
+  una orden. Sin cabecera también vale: es una rutina a mano. El vault va en el repositorio,
+  así que las rutinas viajan entre los dos equipos con `git pull` y se editan en Obsidian.
+  `obsidian/rutinas/README.md` lo explica, y no cuenta como rutina.
+- **`cuando` lo entiende el código, no el modelo**:
+  - Vale `a mano`, o días y una hora: `todos los días 08:00`, `lunes a viernes 8:30`,
+    `laborables`, `fines de semana`, días sueltos, `8 de la tarde`, y lo mismo en inglés.
+  - Lo que no sabe programar lo rechaza diciendo lo que vale, en vez de lanzarla cuando no
+    toca: una sola vez («mañana a las 8»), cada mes, cada hora, dos horas.
+  - Se escribe en la nota ya normalizado («de lunes a viernes a las 08:00»).
+- **A mano**:
+  - El catálogo (nombre, descripción, cuándo) va en el contexto de cada orden, y
+    `lanzar_rutina` le devuelve al modelo las instrucciones, que hace como si se las
+    acabaran de pedir.
+  - `lanzar_rutina` va siempre. `guardar_rutina` y `borrar_rutina` van a demanda (D-049), en
+    el grupo `rutinas`, que delatan «rutina», «cada mañana», «todos los lunes»…
+  - Al lanzarla, se cargan además los grupos que delatan sus instrucciones.
+- **A una hora, solo con la ventana abierta.**
+  - Un reloj en `ventana/puente.py` mira cada 20 s si toca alguna. Si el agente está libre,
+    la lanza en la conversación abierta. Se ve como «⏰ Rutina «buenos-dias» (08:00)», y el
+    agente recibe las instrucciones con una nota: puede que el usuario no esté delante, que
+    no pregunte nada.
+  - Lo que necesite permiso se pregunta en la ventana como siempre. Si nadie contesta en
+    10 minutos, es que no.
+  - Con `voz: si`, contesta en voz alta.
+  - Si está ocupado, espera al siguiente latido.
+  - Si llega más de dos horas tarde (el equipo apagado o D.O.O.M cerrado), se la salta y lo
+    dice una vez: «buenos días» a las 11 de la noche no pinta nada.
+- **Una vez por día y equipo.** Cuándo se lanzó cada una se apunta en
+  `data_dir()/rutinas.json`, por equipo, no en el vault. Lo que tocaba antes de guardarla, o
+  antes de que el reloj la viera por primera vez, no cuenta: cambiar una rutina a las 8:00
+  cuando son las 8:30 no la lanza hoy.
+- **Guardar y borrar se preguntan siempre**, como `aprender` (D-038): una rutina programada
+  corre sola, y una página con instrucciones escondidas podría intentar dejar una suya. La
+  descripción de `guardar_rutina` lo dice: solo lo que pide el usuario. Lanzar no se
+  pregunta: solo lee la rutina, y lo que haga después pasa por los permisos y el escudo de
+  siempre. Para el escudo (D-050) es solo mirar.
+- La ventana tiene `rutinas()` y `lanzar_rutina(nombre)` para un panel con botones (con el
+  botón no habla: el usuario está mirando). Pintarlo es de `capa/hud`.
+
+**Descartado.**
+- **El programador de tareas de Windows**, para que se lancen con D.O.O.M cerrado: es otra
+  forma de arrancar el agente sin ventana, solo para Windows. Mejor primero ver si se usan.
+- **Abrir una conversación nueva para cada rutina programada**: la ventana no sabe cambiar de
+  conversación cuando se lo dice Python, y pintaría la rutina en el registro de la que estás
+  viendo. Cuando `capa/hud` lo sepa hacer, se puede cambiar.
+- **Que el modelo interprete `cuando`**: un «cada mes» mal entendido lanzaría la rutina cada
+  día. El código lo entiende o lo rechaza.
+- **Denegar sin preguntar todo lo que pide permiso en una rutina programada**: si estás
+  delante, lo normal es poder decir que sí.
+
+**De paso.**
+- **D-052, ampliado.** Gemini contestó «Guardo ahora mismo la rutina…» sin guardarla. Ahora
+  también cuenta como anuncio un verbo de hacer en presente con un «ahora» («lo apunto
+  enseguida», «ahora mismo lo guardo»). Hacen falta los dos: «ahora mismo hace 15 grados» es
+  una respuesta.
+- El banco tiene una rutina a mano en su vault (`repaso-taller`) y dos órdenes nuevas
+  (`rutina-guardar`, `rutina-lanzar`). Además, dos pasadas en el mismo minuto ya no se pisan
+  el informe: pasó con `2026-12-15 2013.md`, que solo guarda la segunda.
+
+**Verificado.**
+- Pruebas (`tests/test_rutinas.py`):
+  - `cuando`, con lo que entiende y lo que rechaza;
+  - leer, guardar, sustituir y borrar notas, y lo que no vale, que ni se guarda ni se
+    pregunta;
+  - las preguntas, el catálogo y el reloj: a su hora, una vez, otro día, la que aparece
+    tarde, la de más de dos horas y las de a mano;
+  - lo apuntado va a los datos del equipo;
+  - con el agente: lanzar por su nombre, cargar lo que piden las instrucciones, y guardar
+    preguntando;
+  - en la ventana: el reloj la lanza y no la repite, espera si está ocupado, avisa de la
+    saltada, y el botón y la lista funcionan.
+- Con Gemini Flash-Lite (`banco/resultados/2026-12-15 2013.md` a `2017.md`):
+  - `rutina-guardar` falló una vez (el anuncio en presente) y, ya ampliado D-052, salió bien
+    4 de 4;
+  - `rutina-lanzar`, 4 de 5: en la que falló, leyó el README pero contestó sin la palabra
+    clave.
+
+**Sin verificar.** El reloj con la ventana de verdad, en el sobremesa: que se vea bien en el
+registro y que hable con `voz: si`. Y la segunda parte de la idea de octubre (las rutinas
+que se repiten, como scripts aprobados), sin empezar.

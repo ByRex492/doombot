@@ -74,6 +74,18 @@ _ANUNCIO = re.compile(
     r"me\s+pongo\s+a\b|dejame\b|a\s+continuacion\b|"
     r"i'?ll\b|i\s+will\b|let\s+me\b|i'?m\s+going\s+to\b|i\s+am\s+going\s+to\b)"
 )
+# "Guardo ahora mismo la rutina", sin guardarla (D-055, con Gemini): un verbo de hacer en
+# presente y un "ahora". Los dos: "ahora mismo hace 15 grados" es una respuesta, no esto.
+_HAGO = (
+    r"(?:te\s+|lo\s+|la\s+|los\s+|las\s+|me\s+|se\s+)?(?:guardo|apunto|anoto|abro|cierro|"
+    r"lanzo|pongo|hago|escribo|borro|elimino|programo|preparo|compruebo|reviso|ejecuto|"
+    r"instalo|descargo|cambio|configuro|activo|desactivo|envio|mando|busco|miro|leo|creo\s+(?!que))"
+)
+_YA = r"(?:ahora\s+mismo|ahora|enseguida|en\s+seguida|ya\s+mismo|en\s+un\s+momento|de\s+inmediato)"
+_HAGO_YA = re.compile(
+    r"^(?:(?:vale|ok|okay|de acuerdo|perfecto|claro|entendido|genial|bien)[,.!]*\s+)?"
+    rf"(?:{_HAGO}\s*(?:\S+\s+){{0,3}}?{_YA}\b|{_YA}\s+{_HAGO})"
+)
 _FRASES = re.compile(r"(?<=[.!…])\s+")
 EMPUJON = (
     "[D.O.O.M] Has dicho lo que vas a hacer, pero no has llamado a ninguna herramienta, "
@@ -89,7 +101,7 @@ def anuncia(texto: str) -> bool:
     if not plano or plano.endswith("?"):
         return False  # una pregunta al usuario no es un anuncio
     frases = [f.lstrip("¡¿*_\"'- ") for f in _FRASES.split(plano) if f.strip()]
-    return any(_ANUNCIO.match(f) for f in {frases[0], frases[-1]})
+    return any(_ANUNCIO.match(f) or _HAGO_YA.match(f) for f in {frases[0], frases[-1]})
 
 
 class Repasador(Protocol):

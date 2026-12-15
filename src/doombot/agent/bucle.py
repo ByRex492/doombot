@@ -11,7 +11,9 @@ herramienta nueva no pueda saltarselas por olvido:
 - **lista blanca**: el modelo solo puede invocar lo que esta en el catalogo;
 - **confirmacion**: lo irreversible se pregunta antes, y una negativa se le
   devuelve al modelo como resultado para que no insista;
-- **limite de pasos**: un modelo que se enreda no gira para siempre;
+- **limite de pasos**: un modelo que se enreda no gira para siempre. Con un
+  plan que avanza (D-054), el limite cuenta desde el ultimo paso hecho, hasta
+  un techo por orden;
 - **contexto acotado**: cada salida se trunca, y las antiguas se enmascaran
   (capa4-investigacion.md, punto 4);
 - **herramientas a demanda**: si hay ``seleccion``, el modelo ve solo las que
@@ -118,6 +120,26 @@ class Selector(Protocol):
     def usada(self, herramienta: Herramienta) -> None: ...
 
 
+class Pasos(Protocol):
+    """La lista de pasos de una tarea larga (``agent/plan.py``, D-054)."""
+
+    nombre: str
+    marcas: int
+
+    @property
+    def activo(self) -> bool: ...
+
+    def nueva_orden(self, tarea: str) -> None: ...
+
+    def olvidar(self) -> None: ...
+
+    def lista(self) -> str: ...
+
+    def para_el_modelo(self) -> str: ...
+
+    def estado(self) -> dict[str, Any]: ...
+
+
 class Rutas(Protocol):
     """Quien resuelve las rutas del modelo (``agent/taller.py``, D-053)."""
 
@@ -177,6 +199,7 @@ class Agente:
         revisar: Callable[[str, str], str] | None = None,
         repasar: Repasador | None = None,
         max_pasos: int = 20,
+        techo: int | None = None,
         # Con las capas gratuitas el limite es de tokens por minuto (Groq: unos
         # 8.000): cada paso reenvia todo, asi que lo leido se recorta mas.
         max_resultado: int = 3500,
@@ -197,6 +220,8 @@ class Agente:
         self.escudo: Guardia | None = None
         # Sin rutas, cada herramienta resuelve las suyas contra la carpeta personal (D-053).
         self.rutas: Rutas | None = None
+        # Sin plan, el limite son max_pasos por orden, avance o no (D-054).
+        self.plan: Pasos | None = None
         # Los argumentos ya resueltos de cada llamada, por identidad: la conversacion guarda
         # los del modelo (son los que el proveedor espera ver), y el escudo necesita estos.
         self._resueltos: dict[int, dict[str, Any]] = {}
@@ -218,6 +243,9 @@ class Agente:
         self.al_terminar: Callable[[str, Informe], None] | None = None
         self._inicio = 0
         self._max_pasos = max_pasos
+        # Con un plan que avanza se sigue, pero no sin fin: cada paso reenvia la
+        # conversacion entera, y la cuota gratuita es de tokens por dia.
+        self._techo = techo or max_pasos * 3
         self._max_resultado = max_resultado
         self._ventana = ventana
         # La conversacion sobrevive entre tareas, como una sesion de Claude
@@ -230,6 +258,8 @@ class Agente:
         self._resueltos.clear()
         if self.rutas is not None:
             self.rutas.olvidar()
+        if self.plan is not None:
+            self.plan.olvidar()
 
     def parar(self) -> None:
         """Pide que la tarea en curso termine en cuanto acabe el paso actual.
@@ -259,17 +289,26 @@ class Agente:
         system = self._prompt(tarea)
         if self.seleccion is not None:
             self.seleccion.nueva_orden(tarea, self._usadas_antes(inicio))
+        if self.plan is not None:
+            self.plan.nueva_orden(tarea)
         # El anuncio y el empujon van solo en la siguiente consulta: no se guardan, para
         # que nada que lea la conversacion tome el empujon por una orden del usuario.
         empujon: list[MensajeAgente] = []
         empujado = False
+        # El limite cuenta desde el ultimo paso del plan que se marco hecho (D-054).
+        desde = 0
+        marcas = self.plan.marcas if self.plan is not None else 0
 
-        for n in range(self._max_pasos):
+        n = 0
+        while n - desde < self._max_pasos and n < self._techo:
             if self._parar:
                 return self._parado(informe)
             self._avisar("pensando", {"paso": n + 1})
-            paso = self.cerebro.paso(self._vista() + empujon, self._especs(), system=system)
+            paso = self.cerebro.paso(
+                self._vista() + empujon, self._especs(), system=self._con_plan(system)
+            )
             empujon = []
+            n += 1
             informe.pasos += 1
 
             if not paso.llamadas and not empujado and anuncia(paso.texto):
@@ -309,13 +348,28 @@ class Agente:
                 if self._parar:
                     return self._parado(informe)
                 raise
+            if self.plan is not None and self.plan.marcas > marcas:
+                marcas, desde = self.plan.marcas, n
 
         informe.completo = False
-        informe.respuesta = (
-            f"He llegado al limite de {self._max_pasos} pasos sin terminar. "
-            "Dime si sigo o como quieres que lo haga."
-        )
+        informe.respuesta = self._al_limite(n, desde)
         return informe
+
+    def _al_limite(self, n: int, desde: int) -> str:
+        sigo = "Dime si sigo o como quieres que lo haga."
+        if self.plan is None or not self.plan.activo:
+            return f"He llegado al limite de {n} pasos sin terminar. {sigo}"
+        if n >= self._techo:
+            motivo = f"He llegado al maximo de {self._techo} pasos por orden"
+        else:
+            motivo = f"Llevo {n - desde} pasos sin acabar ningun paso del plan"
+        return f"{motivo}. Va asi: {self.plan.lista()}. {sigo}"
+
+    def _con_plan(self, system: str | None) -> str | None:
+        """El prompt de este paso: el de la orden, mas el plan si queda algo por hacer."""
+        if self.plan is None or not self.plan.activo:
+            return system
+        return "\n\n".join(p for p in (system, self.plan.para_el_modelo()) if p)
 
     def usadas(self) -> list[str]:
         """Las herramientas que ya han dado resultado en la orden en curso, en orden."""
@@ -513,6 +567,9 @@ class Agente:
 
         fallo = salida.startswith("Error")
         self.narrar("error" if fallo else "resultado", recortar(salida, 160) or "hecho")
+        if self.plan is not None and herramienta.nombre == self.plan.nombre and not fallo:
+            self.narrar("comentario", self.plan.lista())
+            self._avisar("plan", self.plan.estado())
         resultado = truncar(salida, self._max_resultado)
         if self.escudo is not None:
             # Sobre la salida entera, antes de truncar: la orden escondida puede estar en

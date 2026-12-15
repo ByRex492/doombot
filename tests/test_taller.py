@@ -332,6 +332,52 @@ def test_sin_proyecto_de_trabajo_las_rutas_no_cambian(taller):
     assert taller.normalizar(_h(taller, "ejecutar_comando"), {"comando": "ls"}) == {"comando": "ls"}
 
 
+def test_antes_de_tocar_ninguno_una_ruta_que_empieza_por_un_proyecto_va_a_el(
+    taller, tmp_path, monkeypatch
+):
+    casa = tmp_path / "casa"
+    casa.mkdir()
+    monkeypatch.setenv("HOME", str(casa))
+    taller.crear("notas", "apuntes")
+    taller.olvidar()  # crear lo deja de trabajo: aqui se mira el caso de no haberlo tocado
+    notas = taller.raiz / "notas"
+    escribir, ejecutar = _h(taller, "escribir_fichero"), _h(taller, "ejecutar_comando")
+
+    args = taller.normalizar(escribir, {"ruta": "notas/meses/enero.txt", "contenido": "31"})
+    assert args["ruta"] == str(notas / "meses" / "enero.txt")
+    assert taller.actual == notas
+    taller.olvidar()
+    assert taller.normalizar(ejecutar, {"comando": "ls", "carpeta": "notas"})["carpeta"] == str(
+        notas
+    )
+    # Lo que no empieza por un proyecto no cambia; y si la carpeta personal tiene algo con ese
+    # nombre, es eso, como antes.
+    taller.olvidar()
+    assert taller.normalizar(escribir, {"ruta": "otra/x.txt"})["ruta"] == "otra/x.txt"
+    (casa / "notas").mkdir()
+    assert taller.normalizar(escribir, {"ruta": "notas/x.txt"})["ruta"] == "notas/x.txt"
+    assert taller.actual is None
+
+
+@pytest.mark.parametrize(
+    ("orden", "trabaja"),
+    [
+        ("en el proyecto notas del taller, crea una carpeta meses", "notas"),
+        ("En el Proyecto «Notas» añade un README", "notas"),
+        ("in the project notas, add a README", "notas"),
+        ("créame en el taller un proyecto agenda en Python", None),  # aun no existe
+        ("crea una carpeta notas en mi escritorio", None),  # no dice proyecto
+    ],
+)
+def test_el_proyecto_que_nombra_la_orden_es_el_de_trabajo(taller, orden, trabaja):
+    taller.crear("notas", "apuntes")
+    taller.olvidar()
+    taller.nueva_orden(orden)
+    assert taller.actual == (taller.raiz / trabaja if trabaja else None)
+    if trabaja:
+        assert f"Trabajas ahora en {trabaja}" in taller.contexto()
+
+
 def test_lo_relativo_va_al_proyecto_en_el_que_se_trabaja(taller, tmp_path):
     taller.crear("Agenda", "contactos")
     agenda = taller.raiz / "Agenda"

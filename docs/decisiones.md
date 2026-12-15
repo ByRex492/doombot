@@ -2419,3 +2419,77 @@ donde el agente ya tiene autonomía (D-045). Fuera del taller nada cambia.
 - Con Gemini Flash-Lite (`banco/resultados/2026-12-15 1849.md` y `1850.md`): `primos`,
   `primos-cambio`, `largo-meses` y `largo-agenda`, que fallaban, 6 de 6. `largo-agenda`
   termina en 5 pasos en vez de 15.
+
+**Ampliado (15/12, midiendo D-054).** Dos huecos más, los dos en `largo-meses` («en el
+proyecto notas del taller, crea…»), con el proyecto ya creado de antes:
+- **El proyecto que nombra la orden es el de trabajo.** «En el proyecto notas…» (o «in the
+  project notas») hace de `cd`, si ese proyecto existe (`Taller.nueva_orden`). El modelo
+  ejecutaba `mkdir -p notas/meses` sin carpeta, en la carpeta personal, y se preguntaba. Solo
+  con la palabra «proyecto» delante, y solo un proyecto que exista: «crea una carpeta notas
+  en el escritorio» no cambia nada.
+- **Antes de tocar ninguno, una ruta que empieza por el nombre de un proyecto va a él**
+  (`notas/meses/enero.txt`), salvo que en la carpeta personal haya algo con ese nombre: ahí
+  sigue siendo eso, como antes. Los doce ficheros acababan en `~/notas`, fuera del taller.
+- El prompt añade: si aún no has tocado ningún proyecto, pasa `carpeta=` con su ruta.
+
+## D-054 — Lista de pasos: el usuario ve por dónde va, y el límite se alarga mientras avanza
+
+**Contexto.** 15/12/2026. La mejora 3 de las propuestas para el agente: que una tarea larga
+no se corte a los 20 pasos y que el usuario vea por dónde va. Medido antes de construirla
+(D-053), las largas del banco no llegaban al límite: fallaban por la carpeta, y arreglado eso
+`largo-agenda` acaba en 5 pasos. Así que el límite no es hoy el problema principal, pero lo
+será con tareas de verdad (doce ficheros, programar y probar varias veces). Y aunque no lo
+sea, mientras el agente trabaja el usuario solo ve una línea por herramienta, sin saber
+cuánto falta.
+
+**Decisión.** Una herramienta nueva, `plan` (`agent/plan.py`), con la que el modelo apunta
+los pasos (`pasos=`, uno por línea) y marca cada uno al acabarlo (`hecho=N`).
+- **El plan va en el prompt de cada paso** mientras le queden pasos, con el siguiente
+  señalado. Los resultados viejos se enmascaran (D-033); el plan no, así que el modelo no se
+  pierde a mitad.
+- **El usuario lo ve**: cada cambio se narra como una línea (`Plan 1/3 · ✓ a · ▸ b · c`), en
+  la consola y el registro de la ventana, pero no se dice en voz alta (es un `comentario`). La
+  ventana recibe además el evento `plan`, con los pasos y cuál toca, para pintarlo como
+  lista: hoy lo ignora, y pintarlo le toca a `capa/hud`.
+- **El límite cuenta desde el último paso marcado.** Sin plan, todo sigue igual: 20 pasos por
+  orden. Con un plan, mientras se marque un paso cada menos de 20, se sigue; si pasan 20 sin
+  marcar ninguno, se corta como siempre. Marcar dos veces el mismo no cuenta.
+- **Con un techo**: 60 pasos por orden (el triple del límite), avance o no. Cada paso reenvía
+  la conversación entera y la cuota gratuita es de tokens por día, y un modelo podría marcar
+  pasos sin hacerlos.
+- Al cortar, la respuesta dice por qué (sin avanzar, o el techo) y cómo va la lista, y
+  pregunta si sigue. **«Sigue»** continúa el mismo plan: dura mientras le queden pasos. Uno
+  terminado se borra al empezar la orden siguiente, y una conversación nueva lo borra siempre.
+- Se manda siempre, también con las herramientas según la orden (D-049): no es de ningún
+  grupo a demanda, y apuntar en la lista lo necesita cualquier tarea. Para el escudo (D-050)
+  es solo mirar: no toca nada.
+- El prompt le pide usarla cuando la tarea necesite más de 4 o 5 acciones.
+
+**Descartado.**
+- **Subir el límite a secas** (a 60): un modelo enredado daría 60 vueltas, gastando cuota. El
+  plan da la señal que faltaba para distinguir el que avanza del que se enreda.
+- **Que el modelo escriba la lista en el texto de la respuesta**: no se puede leer de forma
+  fiable, y el bucle no sabría si avanza.
+- **Preguntar «¿sigo?» a mitad de tarea**: en modo voz interrumpe, y el mensaje del límite ya
+  lo pregunta cuando hace falta.
+- **Guardar el plan en disco**: como el proyecto de trabajo (D-053), un plan de la semana
+  pasada no pinta nada en una orden de hoy.
+
+**Verificado.**
+- Pruebas (`tests/test_agent_plan.py`): apuntar con las viñetas que ponen los modelos o en
+  una línea con «;», marcar (fuera de orden, dos veces, varios a la vez), los errores, cómo se
+  ve, que un plan a medias siga en la orden siguiente y uno acabado no; en el bucle, que el
+  plan va en el prompt mientras quedan pasos, que con un plan que avanza no se corta (10 pasos
+  con límite 3), que sin avanzar sí y dice por dónde va, el techo, la narración y el evento,
+  `olvidar`, y que sin plan el límite es el de siempre; montado, que está y se manda en los dos
+  modos.
+- Con Gemini Flash-Lite (`banco/resultados/2026-12-15 1856.md` a `1904.md`): **la usa a
+  veces**. En `largo-meses` (1900) apuntó el plan, lo fue marcando y acabó en 21 pasos: con el
+  límite fijo de antes se habría cortado en el 20. En otras pasadas hace los doce ficheros sin
+  plan, en 14 pasos, o con un solo comando en 2. Con los dos huecos de D-053 cerrados,
+  `primos`, `largo-meses` y `largo-agenda`, 6 de 6 en los dos modos.
+- El informe del banco dice ahora con qué herramientas salió bien cada orden, no solo las que
+  fallaron: es como se ve si usa el plan.
+
+**Sin verificar.** Con los modelos del sobremesa (gpt-oss, los de Ollama), si la usan más o
+menos. Y la ventana: el evento `plan` llega, pero pintarlo es de `capa/hud`.

@@ -838,6 +838,11 @@ def escribir_informe(
                 lineas.append(f"  - Usó: {', '.join(r.usadas)}")
             if r.respuesta:
                 lineas.append(f"  - Respondió: {recortar(r.respuesta, 240)}")
+    # Tambien lo que salio bien: si usa el plan (D-054), si pide grupos o va derecho...
+    buenos = [r for r in hechos if r.ok and r.usadas]
+    if buenos:
+        lineas += ["", "## Con qué salió bien", ""]
+        lineas += [f"- **{r.caso}** ({r.modo}): {', '.join(r.usadas)}" for r in buenos]
     return "\n".join(lineas) + "\n"
 
 

@@ -528,6 +528,7 @@ def test_cambios_de_modelo_a_mitad_de_orden():
 def test_el_informe_compara_los_modos_y_cuenta_lo_que_fallo():
     bien = Resultado("steam", "segun_orden", True, pasos=2)
     bien.peticiones = [Peticion("m", "paso", 400, True)]
+    bien.usadas = ["plan", "abrir_aplicacion"]
     mal = Resultado("steam", "todas", False, fallos=["no uso abrir_aplicacion"], pasos=3)
     mal.peticiones = [Peticion("m", "paso", 800, True, tokens=250)]
     mal.respuesta = "No puedo."
@@ -539,6 +540,7 @@ def test_el_informe_compara_los_modos_y_cuenta_lo_que_fallo():
     assert "~100" in texto and "250" in texto
     assert "saltada: sin fastembed" in texto
     assert "**steam** (todas): no uso abrir_aplicacion" in texto
+    assert "**steam** (segun_orden): plan, abrir_aplicacion" in texto  # con que salio bien
 
 
 def test_listar_las_ordenes(capsys):

@@ -99,6 +99,8 @@ _HOME = re.compile(r"^\$\{?HOME\}?(?=[\\/]|$)")
 # sin carpeta, corren en el proyecto de trabajo.
 _RUTAS = ("ruta", "carpeta")
 _CORREN = frozenset({"ejecutar_comando", "proceso"})
+# "en el proyecto notas", "the project agenda": el usuario dice en que proyecto se trabaja.
+_NOMBRADO = re.compile(r"\b(?:proyecto|project)\s+[«\"'`]?([\w.-]+)", re.IGNORECASE)
 
 
 def _expandir(ruta: str) -> Path:
@@ -194,7 +196,9 @@ class Taller:
         prueba.py`` sin carpeta, como en una terminal que se quedo dentro: medido con Gemini
         en el banco, en cuatro ordenes. Sin proyecto de trabajo no cambia nada, y una ruta
         absoluta o con ~ tampoco: solo lo relativo y la carpeta de un comando que no la da.
-        De paso apunta el proyecto, si lo que toca o lee esta en uno.
+        Antes de tocar ninguno, una ruta que empieza por el nombre de un proyecto
+        (``notas/meses/enero.txt``) va a ese proyecto. De paso apunta el proyecto, si lo que
+        toca o lee esta en uno.
         """
         args = dict(argumentos)
         base = self.actual if self.actual is not None and self.actual.is_dir() else None
@@ -202,9 +206,11 @@ class Taller:
             if clave not in herramienta.parametros:
                 continue
             valor = args.get(clave)
-            if base is not None and isinstance(valor, str) and valor.strip():
-                if not self._es_absoluta(valor):
+            if isinstance(valor, str) and valor.strip() and not self._es_absoluta(valor):
+                if base is not None:
                     args[clave] = str(self._contra(valor, base))
+                elif (raiz := self._raiz_del_nombrado(valor)) is not None:
+                    args[clave] = str(self._absoluta(valor, raiz))
             elif base is not None and clave == "carpeta" and herramienta.nombre in _CORREN:
                 args[clave] = str(base)
             final = args.get(clave)
@@ -221,6 +227,18 @@ class Taller:
     def _es_absoluta(self, ruta: str) -> bool:
         crudo = _HOME.sub("~", ruta.strip())
         return self._sep.isabs(self._sep.expanduser(self._sep.expandvars(crudo)))
+
+    def _raiz_del_nombrado(self, ruta: str) -> Path | None:
+        """La raiz del taller con un proyecto que se llama como empieza la ruta.
+
+        Medido con Gemini (``largo-meses``): "en el proyecto notas del taller" y el modelo
+        escribe ``notas/meses/enero.txt`` sin haberlo tocado antes. Si en la carpeta personal
+        hay algo con ese nombre, es eso, como hasta ahora.
+        """
+        primera = self._pura(ruta.strip()).parts[0]
+        if primera in (".", "..") or (Path.home() / primera).exists():
+            return None
+        return next((r for r in self.raices if (r / primera).is_dir()), None)
 
     def _contra(self, ruta: str, base: Path) -> PurePath:
         """Una ruta relativa, desde el proyecto; salvo que ya lo nombre a el o al taller."""
@@ -274,6 +292,14 @@ class Taller:
     def nueva_orden(self, tarea: str) -> None:
         self._orden = recortar(tarea, 80)
         self._tocados = {}
+        # "En el proyecto notas, crea...": el usuario dice donde, como un cd (D-053). Medido
+        # con Gemini en largo-meses: el primer comando iba sin carpeta y se preguntaba.
+        nombrados = {m.group(1).casefold() for m in _NOMBRADO.finditer(tarea)}
+        if nombrados:
+            for proyecto in self._proyectos():
+                if proyecto.name.casefold() in nombrados:
+                    self.actual = proyecto
+                    break
 
     def antes_de_tocar(self, ruta: str | Path) -> None:
         """Guarda el estado del proyecto de ``ruta`` la primera vez que una orden lo toca."""

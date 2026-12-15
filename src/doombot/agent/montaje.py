@@ -24,6 +24,7 @@ from doombot.agent.escudo import Escudo
 from doombot.agent.graficas import Graficas
 from doombot.agent.herramientas import recortar
 from doombot.agent.memoria import FUERA, Memoria
+from doombot.agent.plan import Plan
 from doombot.agent.seleccion import Seleccion
 from doombot.agent.sistema import herramientas as herramientas_sistema
 from doombot.agent.skills import GLOBAL, Modos
@@ -132,8 +133,9 @@ def system_prompt(
             "- Al programar: lee antes de cambiar; para cambiar parte de un fichero, "
             "editar_fichero (escribir_fichero es para ficheros nuevos); las rutas relativas y "
             "los comandos sin carpeta= van al proyecto en el que trabajas (el ultimo que creaste "
-            "o tocaste); prueba lo que haces (ejecutalo, lee los errores, corrige) antes de "
-            "darlo por terminado; lo que se queda abierto (un juego, un servidor) va con "
+            "o tocaste; si aun no has tocado ninguno, pasa carpeta= con su ruta); prueba lo que "
+            "haces (ejecutalo, lee los errores, corrige) antes de darlo por terminado; lo que se "
+            "queda abierto (un juego, un servidor) va con "
             "proceso. Instala dependencias dentro del proyecto (.venv, npm sin -g).",
         ]
         if sys.platform == "win32":
@@ -169,6 +171,10 @@ def system_prompt(
         "- Lo cumples TU, con las herramientas. Si vas a usarlas, cuentale antes en una frase "
         "lo que vas a hacer; si solo hay que contestar, contesta.",
         "- No afirmes haber hecho nada que una herramienta no haya confirmado.",
+        "- Si la tarea necesita mas de 4 o 5 acciones (varios ficheros, programar y probarlo, "
+        "investigar y luego hacer algo), apunta antes los pasos con plan y marca cada uno con "
+        "plan(hecho=N) al acabarlo: el usuario ve por donde vas, y mientras avances el limite "
+        "de pasos no te corta.",
         "- Si no sabes el nombre exacto de un programa, buscalo con listar_aplicaciones.",
         "- Para que el usuario vea una pagina: abrir_en_navegador. Para leerla, pulsar "
         "o rellenar algo tu: navegar, leer_pagina, clicar, escribir_en_pagina.",
@@ -317,6 +323,7 @@ def montar(
     web = web if web is not None else Web(clave_lector=cfg.clave("jina"))
     # mostrar_grafica solo existe donde hay donde pintar (la ventana, D-037).
     graficas = Graficas(pantalla).herramientas() if pantalla is not None else []
+    plan = Plan()
     todas = [
         *herramientas_sistema(taller),
         *apps.herramientas(),
@@ -324,6 +331,7 @@ def montar(
         *herramientas_calculo(),
         *graficas,
         *(taller.herramientas() if taller is not None else []),
+        plan.herramienta(),
         *(ojos.herramientas() if ojos is not None else []),
     ]
     system_base = system_prompt(
@@ -338,6 +346,7 @@ def montar(
     agente.escudo = Escudo(taller)
     if taller is not None:
         agente.rutas = taller  # el proyecto de trabajo (D-053)
+    agente.plan = plan  # la lista de pasos de una tarea larga (D-054)
     if not cfg.agent_todas_herramientas:
         agente.seleccion = Seleccion()
     _conectar_contexto(agente, memoria, taller)

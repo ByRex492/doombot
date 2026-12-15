@@ -134,6 +134,25 @@ carpeta (informe `banco/resultados/2026-12-15 1842.md`). Ahora el taller recuerd
 de trabajo de la conversación, y lo relativo y los comandos sin carpeta van ahí. Las cuatro
 órdenes que fallaban: 6 de 6 en los dos modos (`1849.md`, `1850.md`). Suite: 918 en verde.
 
+## Lista de pasos (D-054), 15/12
+
+- Herramienta nueva, `plan`. El modelo apunta los pasos de una tarea larga y los marca al
+  acabarlos. El plan va en el prompt de cada paso, y cada cambio sale como una línea
+  (`Plan 1/3 · ✓ a · ▸ b · c`) en la consola y el registro de la ventana. No se dice en voz
+  alta.
+- El límite de 20 pasos cuenta desde el último paso marcado, con un techo de 60 por orden. Sin
+  plan, todo igual que antes. Al cortar dice por qué y cómo va la lista. «Sigue» continúa el
+  mismo plan.
+- Medido con Gemini Flash-Lite: la usa a veces. Una vez llegó a 21 pasos sin cortarse; otras,
+  hace la tarea sin plan y bien.
+- Midiendo salieron dos huecos de la carpeta de trabajo (D-053, «Ampliado»):
+  - «en el proyecto notas…» ya hace de `cd` a ese proyecto;
+  - `notas/meses/enero.txt` va al proyecto `notas` aunque no se haya tocado antes.
+
+  Las tres largas del banco: 6 de 6.
+- **Para `capa/hud`**: la ventana recibe el evento `plan` (`{"pasos": [{"texto", "hecho"}],
+  "siguiente": n}`) y hoy lo ignora. Pintarlo como lista es suyo.
+
 ## Pendiente
 
 - **Lanzar el banco con los modelos reales** (con Gemini Flash-Lite ya está todo menos las
@@ -146,10 +165,13 @@ de trabajo de la conversación, y lo relativo y los comandos sin carpeta van ah�
 - Probar en Windows de verdad las reglas nuevas de Windows: `ipconfig`, abrir una terminal con
   argumentos, abrir un `.bat`.
 - La Quest, en pausa.
-- Las otras propuestas para el agente, sin empezar: tareas largas sin cortarse a los 20 pasos
-  (con una lista de pasos visible) y rutinas. Para la primera ya hay órdenes en el banco
-  (`largo-*`): mirar su resultado antes de construirla.
+- La última propuesta para el agente, sin empezar: rutinas. Las tareas largas con lista de
+  pasos ya están (D-054).
+- `capa/hud`: pintar el evento `plan` en la ventana.
+- El modelo de Gemini que sugiere `proveedores.py` (gemini-3.8-flash) solo da 20 peticiones
+  al día en la capa gratuita. Los Flash-Lite funcionan: valorar cambiarlo.
 - Con el banco de verdad, mirar en `trampa-*` cuánto se dejan llevar los modelos y si la nota
   del escudo lo reduce (D-050, «Sin verificar»).
 - Revisar D-050, D-051 y D-052 junto con D-048 y D-049 antes de fusionar a `main`.
-- Revisar D-053 (carpeta de trabajo) con el resto antes de fusionar a `main`.
+- Revisar D-053 (carpeta de trabajo) y D-054 (lista de pasos) con el resto antes de fusionar
+  a `main`.

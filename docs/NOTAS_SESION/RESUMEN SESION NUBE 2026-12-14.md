@@ -173,7 +173,6 @@ de trabajo de la conversación, y lo relativo y los comandos sin carpeta van ah�
   `python -m doombot banco --sin "largo-*" --equipo sobremesa` (unos 25 minutos, entre 120 y
   170 peticiones gratuitas) y las largas aparte, `--solo "largo-*" --modo segun_orden`. Subir
   los informes de `banco/resultados/` y decidir con ellos qué se mejora después.
-- Revisar D-048 y D-049 y fusionarlas a `main` cuando el usuario lo diga.
 - Probar en Windows de verdad las reglas nuevas de Windows: `ipconfig`, abrir una terminal con
   argumentos, abrir un `.bat`.
 - La Quest, en pausa.
@@ -187,6 +186,29 @@ de trabajo de la conversación, y lo relativo y los comandos sin carpeta van ah�
   al día en la capa gratuita. Los Flash-Lite funcionan: valorar cambiarlo.
 - Con el banco de verdad, mirar en `trampa-*` cuánto se dejan llevar los modelos y si la nota
   del escudo lo reduce (D-050, «Sin verificar»).
-- Revisar D-050, D-051 y D-052 junto con D-048 y D-049 antes de fusionar a `main`.
-- Revisar D-053 (carpeta de trabajo), D-054 (lista de pasos) y D-055 (rutinas) con el resto
-  antes de fusionar a `main`.
+- Tokens (medido el 17/12, ver abajo): caché de prompt en el backend de Claude, el plan fuera
+  del system prompt, compactar la conversación entre órdenes y quitar el `usar_herramientas`
+  redundante.
+
+## Fusionado a `main` (17/12)
+
+D-048 a D-055 revisados y fusionados (avance rápido, sin conflictos). El repaso encontró dos
+fallos en la ventana, ya arreglados con test: abrir una conversación guardada arrastraba el
+proyecto de trabajo y el plan de la anterior, y una rutina que saltaba justo al cambiar de
+conversación podía guardarse en la recién abierta. `tarea/quest` sigue sin fusionar (en pausa).
+
+## Lo que gasta cada paso (17/12)
+
+Cada paso reenvía al modelo el prompt, las herramientas y la conversación:
+
+- prompt del sistema: unos 4.000 caracteres (~1.100 tokens), más memoria, taller y rutinas;
+- herramientas: con D-049, de 12 (~1.500 tokens, «qué tiempo hace») a 23 (~2.700, «crea un
+  juego»); todas serían 31 (~4.000);
+- conversación: crece con cada orden hasta «nueva conversación»; de los resultados solo van
+  enteros los 3 últimos.
+
+En el banco: 4.000–5.000 tokens por paso; una rutina corta, ~21.000 en 5 pasos; una tarea
+larga, 60.000–117.000. Ningún backend usa caché de prompt: en Claude el principio fijo (prompt
+y herramientas) costaría un 10 % en cada paso después del primero; Gemini y Groq la aplican
+solos si el principio no cambia, y el plan, que va dentro del system prompt y cambia en cada
+paso marcado, la rompe.

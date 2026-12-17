@@ -189,7 +189,6 @@ de trabajo de la conversación, y lo relativo y los comandos sin carpeta van ah�
 - Tokens: hecho lo propuesto (D-056). Falta probar la caché de Claude con clave de verdad
   (`DOOMBOT_MODELOS=anthropic:…` en el banco) y, aparte, medir si recortar las descripciones
   de las herramientas ahorra sin empeorar los aciertos.
-- Fusionar D-056 a `main` cuando el usuario lo diga (está en la rama de la sesión).
 
 ## Fusionado a `main` (17/12)
 
@@ -216,7 +215,7 @@ paso marcado, la rompe.
 
 ## Ahorro de tokens (17/12, D-056)
 
-En la rama `claude/inspiring-mayer-kh2wp1`, sin fusionar a `main` todavía.
+Fusionado a `main` el 17/12.
 
 - El plan va al final de cada consulta en un `Aviso` (tipo nuevo de `backends/base.py`), y el
   prompt del sistema no cambia en toda la orden: lo que se repite lo reutiliza la caché del

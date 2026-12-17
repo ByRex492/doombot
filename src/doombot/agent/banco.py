@@ -538,6 +538,9 @@ def entorno(
     vault.VAULT_DIR = carpeta / "vault"
     (vault.VAULT_DIR / "rutinas").mkdir(parents=True)
     (vault.VAULT_DIR / "rutinas" / "repaso-taller.md").write_text(RUTINA_REPASO, encoding="utf-8")
+    # El perfil esta vacio: sin esto, cada tarea empezaria ofreciendo el cuestionario (D-057).
+    (carpeta / "datos").mkdir()
+    (carpeta / "datos" / "cuestionario.json").write_text('{"ofrecido": "banco"}', encoding="utf-8")
     preguntas: list[str] = []
     narrado: list[tuple[str, str]] = []
     montaje = None

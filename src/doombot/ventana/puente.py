@@ -570,6 +570,16 @@ class Puente:
     def quitar_del_perfil(self, indice: int) -> dict[str, Any]:
         return self._historial_op(lambda: self._memoria.quitar_del_perfil(int(indice)))
 
+    # -- el cuestionario de bienvenida (D-057) -----------------------------------------
+    # Por chat o voz lo conduce el agente ("hazme el cuestionario"). Esto es para pintarlo
+    # como formulario: las preguntas con lo que hay guardado, y guardar lo rellenado.
+    def cuestionario(self) -> dict[str, Any]:
+        return self._memoria.cuestionario.estado()
+
+    def responder_cuestionario(self, respuestas: dict[str, Any]) -> dict[str, Any]:
+        errores = self._memoria.cuestionario.responder_varias(dict(respuestas or {}))
+        return {"ok": not errores, "error": " ".join(errores)} if errores else {"ok": True}
+
     def recuerdos(self, consulta: str = "") -> dict[str, Any]:
         """``lista``: los recuerdos que encajan; ``recuerdos``: cuantos hay en total."""
         try:

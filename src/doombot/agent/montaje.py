@@ -20,6 +20,7 @@ from typing import Any
 from doombot.agent.apps import Aplicaciones
 from doombot.agent.bucle import Agente, Narrador
 from doombot.agent.calculo import herramientas as herramientas_calculo
+from doombot.agent.cuestionario import GRUPO as GRUPO_CUESTIONARIO
 from doombot.agent.escudo import Escudo
 from doombot.agent.graficas import Graficas
 from doombot.agent.herramientas import recortar
@@ -244,6 +245,9 @@ def _conectar_contexto(
 
         def de_memoria(tarea: str) -> str:
             c = memoria.contexto(tarea)
+            # El cuestionario (D-057): sus herramientas, solo mientras hacen falta.
+            if memoria.cuestionario.hace_falta and agente.seleccion is not None:
+                agente.seleccion.anadir(GRUPO_CUESTIONARIO)
             if c.aviso:
                 agente.narrar("aviso", f"sin recuerdos en esta orden: {recortar(c.aviso, 140)}")
             if c.recordados:
@@ -410,4 +414,12 @@ def montar(
     # Arranca en el modo global: todas las herramientas y los expertos (D-038).
     montaje.modos = Modos(montaje)
     montaje.modos.aplicar(GLOBAL)
+    if memoria is not None:
+        # Lo que el cuestionario sabe de un modo va a lo aprendido de ese modo (D-057).
+        modos = montaje.modos
+
+        def aprender(ambito: str, nota: str) -> str:
+            return modos.notas.anotar(ambito if ambito in modos.skills else GLOBAL, nota)
+
+        memoria.cuestionario.aprender = aprender
     return montaje

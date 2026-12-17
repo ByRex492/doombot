@@ -124,6 +124,15 @@ class Memoria:
         """Si en la orden en curso ya se ha leido algo de fuera. Lo conecta ``montar``."""
         self._cerrojo = threading.Lock()
         self._preparado = False
+        # El cuestionario de bienvenida (D-057): rellena el perfil en una charla.
+        from doombot.agent.cuestionario import Cuestionario
+
+        self.cuestionario = Cuestionario(
+            vault_dir=vault_dir,
+            # Por donde va, de este equipo: junto a memory.db (sin ruta, en data_dir()).
+            estado=ruta.parent / "cuestionario.json" if ruta is not None else None,
+            leido_fuera=lambda: self.leido_fuera(),
+        )
 
     @property
     def activa(self) -> bool:
@@ -175,6 +184,7 @@ class Memoria:
         bloques = [
             personalidad.para_prompt(self._vault),
             perfil_para_prompt(leer_perfil(self._vault)),
+            self.cuestionario.contexto(),
         ]
         recordados: list[str] = []
         aviso = ""
@@ -265,10 +275,12 @@ class Memoria:
             ),
             familia="memoria",
         )
+        cuestionario = self.cuestionario.herramientas()
         if not self.activa:
-            return [perfil]
+            return [perfil, *cuestionario]
         return [
             perfil,
+            *cuestionario,
             Herramienta(
                 "recordar",
                 "Guarda un dato para futuras conversaciones; se te recordara solo cuando venga a "

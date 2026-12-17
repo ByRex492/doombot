@@ -45,6 +45,8 @@ BAJO_DEMANDA: dict[str, str] = {
     "vision": "mirar la pantalla o una imagen",
     # lanzar_rutina no: va siempre (su grupo es el suyo), el catalogo esta en el contexto.
     "rutinas": "guardar y borrar rutinas: ordenes que se repiten, a mano o solas a una hora",
+    # D-057: tambien se carga solo mientras esta en curso o recien ofrecido (ver montaje).
+    "cuestionario": "el cuestionario para conocer al usuario y guardar lo que conteste",
 }
 
 # Programar es leer, escribir y ejecutar: el taller no va sin los otros dos.
@@ -95,6 +97,9 @@ PISTAS: dict[str, re.Pattern[str]] = {
         r"\b(rutina\w*|routines?|recordatorio\w*|programa(la|lo|r)? (para|a las))\b",
         r"\b(cada|todos los|todas las|every) (dias?|mananas?|tardes?|noches?|lunes|martes|"
         r"miercoles|jueves|viernes|sabados?|domingos?|day|morning|evening|night)\b",
+    ),
+    "cuestionario": _patron(
+        r"\b(cuestionario\w*|questionnaire|encuesta|conoce(me|rme|rte)|conozcas|get to know)\b",
     ),
 }
 

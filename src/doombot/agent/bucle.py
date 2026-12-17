@@ -305,9 +305,10 @@ class Agente:
         self.conversacion.append(tarea)
         inicio = self._inicio = len(self.conversacion)
         informe = Informe(respuesta="")
-        system = self._prompt(tarea)
         if self.seleccion is not None:
             self.seleccion.nueva_orden(tarea, self._usadas_antes(inicio))
+        # Despues de la seleccion: el contexto puede cargar un grupo (el cuestionario, D-057).
+        system = self._prompt(tarea)
         if self.plan is not None:
             self.plan.nueva_orden(tarea)
         # El anuncio y el empujon van solo en la siguiente consulta: no se guardan, para

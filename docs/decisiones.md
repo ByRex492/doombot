@@ -2660,3 +2660,84 @@ backend usaba caché de prompt. Tres cosas lo empeoraban:
 
 **Sin verificar.** La caché de Claude contra la API de verdad: aquí no hay clave. Debería
 verse en el banco con `DOOMBOT_MODELOS=anthropic:…`, como «N (M de caché)».
+
+## D-057 — Cuestionario de bienvenida: conocer al usuario en una charla corta
+
+**Contexto.** 17/12/2026. El usuario quería un minicuestionario para quien instala la app:
+unas preguntas para conocerle, guardadas en su perfil, para que D.O.O.M acierte en cómo le
+habla, qué investiga y qué crea, y que de ahí salgan también notas de los modos (skills) y de
+la memoria. Hasta ahora el perfil (D-043) se llenaba a trozos («recuerda que yo…») o a mano
+en el panel Perfil: recién instalado, D.O.O.M no sabe nada de nadie.
+
+**Decisión.**
+- **Lo conduce el modelo, por chat o por voz, no un formulario.** `agent/cuestionario.py`
+  da dos herramientas: `empezar_cuestionario` y `responder_cuestionario` (por número de
+  pregunta; también salta una o lo deja para otro día). El modelo pregunta de una en una,
+  con sus palabras y en el idioma del usuario, entiende «soy Miguel, de Madrid» como dos
+  respuestas, y atiende otra cosa si se la piden a mitad.
+- **Cada respuesta va a su sitio**, según lo que dice la pregunta entre corchetes:
+  - `[nombre]`, `[dedicacion]`, `[ubicacion]`… → las propiedades de `usuario.md`, las mismas
+    del panel Perfil;
+  - `[personalidad]` → `personalidad.md` (D-044). Si nombra un estilo («como JARVIS») se
+    parte de él; si añade algo («pero tuteándome»), va detrás y manda sobre lo anterior;
+  - `[modo: programacion]` → lo aprendido de ese modo (D-038), que es lo que lee al ponerse
+    en él (y un resumen en el global). Un modo que no existe va a lo aprendido en general;
+  - cualquier otra cosa entre corchetes → una línea del perfil que empieza así
+    (`Le gusta crear: …`): repetirla la cambia en vez de duplicarla;
+  - sin corchetes → una línea del perfil con lo que conteste.
+- **Las preguntas viven en `obsidian/cuestionario.md`**, que se crea con las de serie (12)
+  la primera vez: se quitan, se cambian o se añaden sin tocar código, como las rutinas.
+- **Pregunta solo lo que falta.** Lo que ya está en el perfil o la personalidad no se
+  vuelve a preguntar (viajan entre equipos); lo de los modos se apunta en
+  `cuestionario.json`, junto a `memory.db`. Con `todas=true` repasa todo, enseñando lo que
+  hay guardado.
+- **Lo pendiente llega en el contexto de cada orden**, no en la conversación, que se
+  compacta (D-056). Si el usuario se va a otra cosa dos órdenes seguidas, se deja para otro
+  día.
+- **Se ofrece solo, una vez**: con el perfil vacío, la primera orden lleva una línea para
+  que el modelo lo proponga después de atender lo que pide. Queda apuntado en el equipo: si
+  dice que no, no se insiste. Siempre se puede pedir («hazme el cuestionario»).
+- **Permiso una vez, al empezar.** El perfil va en todos los prompts y sube a GitHub, así
+  que `anotar_sobre_usuario` pregunta cada vez; aquí el usuario ya ha dicho que sí a
+  contestar, y doce confirmaciones lo harían insufrible. Fuera del cuestionario, o si en la
+  orden se ha leído algo de fuera, cada respuesta se vuelve a preguntar (lo que impide que
+  una página se cuele como respuesta suya). Contraseñas y claves no se guardan nunca.
+- **Sus herramientas no gastan tokens cuando no hacen falta**: son un grupo bajo demanda
+  (D-049), `cuestionario`. Se cargan si la orden lo nombra, mientras está en curso, o justo
+  después de ofrecerlo (el «vale» que contesta no dice «cuestionario»). Para eso el bucle
+  pide el contexto de la orden después de elegir herramientas, y `montar` carga el grupo.
+- **Para la ventana**, el puente tiene `cuestionario()` (preguntas con lo guardado) y
+  `responder_cuestionario({número: respuesta})`, por si `capa/hud` quiere pintarlo como
+  formulario. Lo rellenado ahí no se pregunta, igual que el panel Perfil.
+
+**Descartado.**
+- **Un formulario fijo en la ventana como única vía**: no sirve por voz, no entiende
+  respuestas que contestan a dos preguntas, y es trabajo de `capa/hud`. Queda la API.
+- **Que la ventana intercepte las respuestas y las guarde tal cual**, sin el modelo: «me
+  llamo Miguel Ángel, pero llámame Migue» son dos datos, y eso lo entiende el modelo.
+- **Guardar lo de programar o investigar también en el perfil**: iría en el prompt de
+  todas las órdenes y además en lo del modo, duplicado. Lo aprendido de un modo es de cada
+  equipo (D-038); si se quiere en los dos, se contesta en cada uno.
+- **Ofrecerlo en cada arranque mientras el perfil esté vacío**: si dice que no, insistir
+  cansa.
+
+**Verificado.**
+- Pruebas (`test_cuestionario.py`, 37): leer los destinos, cada destino, no repetir el
+  principio de la línea, la personalidad con y sin matices, secretos, solo lo que falta, de
+  una en una hasta el final, saltar y parar, la paciencia, la oferta una vez, el permiso, el
+  formulario, y con el agente montado: de la oferta al perfil, con las herramientas
+  cargadas solo cuando hacen falta.
+- Con Gemini Flash-Lite y un usuario simulado que contesta a lo que le preguntan
+  (perfil vacío, `hola` → `vale, venga` → las 12):
+  - primera vuelta: lo hizo entero, pero guardaba frases donde iba el dato («Es
+    desarrollador…»), repetía el principio («Le gusta crear: Le gusta crear…») y decía el
+    número («Y la nueve»). Ahora cada pregunta le dice al modelo el formato entre corchetes
+    y el código quita el principio repetido;
+  - segunda: además lo apuntaba con `anotar_sobre_usuario` (dos permisos más, datos
+    duplicados) y «como JARVIS pero tuteándome» se quedaba en el JARVIS de usted;
+  - tercera: un solo permiso, las 12 en su sitio, sin duplicados, JARVIS tuteando;
+  - saltar («prefiero no decirlo») y dejarlo a medias para preguntar otra cosa: bien, y lo
+    contestado queda guardado.
+
+**Sin verificar.** Por voz, en la ventana de verdad, y con modelos locales (Ollama): el
+flujo es el mismo, pero un modelo pequeño puede ceñirse peor al formato.

@@ -189,6 +189,10 @@ de trabajo de la conversación, y lo relativo y los comandos sin carpeta van ah�
 - Tokens: hecho lo propuesto (D-056). Falta probar la caché de Claude con clave de verdad
   (`DOOMBOT_MODELOS=anthropic:…` en el banco) y, aparte, medir si recortar las descripciones
   de las herramientas ahorra sin empeorar los aciertos.
+- Cuestionario (D-057): probarlo por voz y en la ventana de verdad, y con un modelo de
+  Ollama. `capa/hud`: si se quiere como formulario, `cuestionario()` y
+  `responder_cuestionario()` ya están en el puente; un botón «Conóceme» en el panel Perfil
+  bastaría con mandar la orden «hazme el cuestionario».
 
 ## Fusionado a `main` (17/12)
 
@@ -228,3 +232,23 @@ Fusionado a `main` el 17/12.
 
 Con Gemini Flash-Lite, las mismas cinco órdenes: de 77.268 tokens en 18 pasos a 69.130 en
 16. Informes: `banco/resultados/2026-12-17 0828.md` (antes), `0836.md` y `0839.md` (después).
+
+## Cuestionario de bienvenida (17/12, D-057)
+
+En la rama, sin fusionar a `main`.
+
+- Recién instalado (perfil vacío), la primera orden lleva una línea para que D.O.O.M ofrezca
+  unas preguntas para conocer al usuario; una sola vez por equipo. También se pide:
+  «hazme el cuestionario».
+- Doce preguntas de serie, en `obsidian/cuestionario.md` (se crea al empezar la primera vez):
+  nombre, cómo llamarle, a qué se dedica, ciudad, idiomas, para qué lo usará, aficiones, qué
+  le gusta crear, cómo programa, cómo quiere que investigue, cómo quiere las respuestas y
+  cómo quiere que sea D.O.O.M.
+- Cada respuesta va a su sitio: los datos al perfil, la personalidad a `personalidad.md`, lo
+  de programar e investigar a lo aprendido de esos modos, y lo demás como línea del perfil.
+- Un permiso al empezar; luego, sin preguntar mientras dure (salvo si ha leído algo de fuera).
+- Sus herramientas solo se cargan cuando hacen falta: no suben los tokens del resto.
+
+Probado con Gemini Flash-Lite y un usuario simulado: tres vueltas hasta dejarlo fino (formato
+de cada dato, sin duplicar con `anotar_sobre_usuario`, «JARVIS pero tuteándome»), más saltar y
+dejarlo a medias.

@@ -88,7 +88,11 @@ def test_sin_perfil_ni_recuerdos_solo_va_su_personalidad(memoria):
 def test_el_perfil_funciona_sin_fastembed(tmp_path):
     sin = Memoria(vault_dir=tmp_path, motivo="falta fastembed")
     assert not sin.activa and sin.motivo == "falta fastembed"
-    assert [h.nombre for h in sin.herramientas()] == ["anotar_sobre_usuario"]
+    assert [h.nombre for h in sin.herramientas()] == [
+        "anotar_sobre_usuario",
+        "empezar_cuestionario",
+        "responder_cuestionario",
+    ]
     sin.anotar_usuario("Vive en Valencia")
     assert "Vive en Valencia" in sin.contexto("algo").texto
     assert sin.lista() == [] and sin.estado() == {

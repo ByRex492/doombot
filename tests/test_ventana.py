@@ -294,6 +294,58 @@ def test_borrar_la_conversacion_abierta_empieza_una_nueva(tmp_path):
     puente._cerrar()
 
 
+def test_abrir_otra_conversacion_no_arrastra_el_plan_ni_el_proyecto(tmp_path):
+    from doombot.ventana.historial import Historial
+
+    historial = Historial(tmp_path)
+    puente = Puente(
+        lambda **kw: montar(cerebro_=Guion(PasoModelo("ok")), **kw), historial=historial
+    )
+    puente._conectar(VentanaFalsa())
+    puente.iniciar()
+    id_ = puente.enviar("algo")["id"]
+    puente._ventana.esperar("estado", estado="reposo")
+    puente.nuevo()
+
+    # Lo de la conversacion en curso: un plan a medias (D-054) y un proyecto de trabajo (D-053).
+    agente = puente._montaje.agente
+    agente.plan.apuntar("uno\ndos")
+    agente.rutas.actual = tmp_path
+    assert puente.abrir_conversacion(id_)["ok"]
+    assert agente.plan.pasos == [] and agente.rutas.actual is None
+    assert agente.conversacion[0] == "algo"
+    puente._cerrar()
+
+
+def test_una_orden_no_se_cuela_mientras_se_abre_una_conversacion(tmp_path):
+    # El reloj de las rutinas (D-055) lanza desde su hilo: si empezara mientras se cambia de
+    # conversacion, al acabar se guardaria en la que se acaba de abrir.
+    from doombot.ventana.historial import Historial
+
+    historial = Historial(tmp_path)
+    puente = Puente(
+        lambda **kw: montar(cerebro_=Guion(PasoModelo("ok")), **kw), historial=historial
+    )
+    puente._conectar(VentanaFalsa())
+    puente.iniciar()
+    id_ = puente.enviar("algo")["id"]
+    puente._ventana.esperar("estado", estado="reposo")
+
+    colada: list[dict] = []
+    leer = historial.leer
+
+    def leer_y_colar(id_conv: str):
+        colada.append(puente.enviar("me cuelo"))
+        return leer(id_conv)
+
+    historial.leer = leer_y_colar
+    assert puente.abrir_conversacion(id_)["ok"]
+    assert colada == [{"ok": False, "error": "Sigo con la orden anterior."}]
+    assert not puente._ocupado.is_set()
+    assert puente.nuevo() == {"ok": True} and not puente._ocupado.is_set()
+    puente._cerrar()
+
+
 # -- perfil y memoria (D-043) ----------------------------------------------------------
 def test_el_perfil_se_edita_desde_la_ventana_sin_agente_montado():
     puente = Puente(memoria=Memoria())

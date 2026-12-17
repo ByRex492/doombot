@@ -164,10 +164,8 @@ class Puente:
         """
         if self._montaje is None:
             return {"ok": False, "error": "El agente no esta montado."}
-        with self._lock_orden:
-            if self._ocupado.is_set():
-                return {"ok": False, "error": "Sigo con la orden anterior."}
-            self._ocupado.set()
+        if not self._reservar():
+            return {"ok": False, "error": "Sigo con la orden anterior."}
         nueva = self._conv is None
         if nueva:
             modo = self._montaje.modos.actual if self._montaje.modos else "global"
@@ -194,19 +192,32 @@ class Puente:
         for cola in list(self._permisos.values()):
             cola.put(False)
 
+    def _reservar(self) -> bool:
+        """Marca el agente como ocupado si estaba libre. Una orden empieza desde la ventana,
+        la voz o el reloj de las rutinas, y cambiar de conversacion tambien reserva: si no,
+        una rutina que empieza a la vez acaba guardandose en la conversacion que se abre."""
+        with self._lock_orden:
+            if self._ocupado.is_set():
+                return False
+            self._ocupado.set()
+            return True
+
     def nuevo(self, carpeta: str = "") -> dict[str, Any]:
         """Conversacion nueva, que se guardara en ``carpeta`` al primer mensaje."""
-        if self._ocupado.is_set():
+        if not self._reservar():
             return {"ok": False, "error": "Sigo con la orden anterior."}
-        self._conv = None
-        self._carpeta_nueva = carpeta or ""
-        if self._montaje is not None:
+        try:
+            self._conv = None
+            self._carpeta_nueva = carpeta or ""
+            if self._montaje is not None:
 
-            def empezar() -> None:
-                self._montaje.agente.olvidar()
-                self._activar_proyecto()
+                def empezar() -> None:
+                    self._montaje.agente.olvidar()
+                    self._activar_proyecto()
 
-            self._hilo.submit(empezar).result()
+                self._hilo.submit(empezar).result()
+        finally:
+            self._ocupado.clear()
         return {"ok": True}
 
     # -- historial (D-038) --------------------------------------------------------
@@ -227,26 +238,33 @@ class Puente:
 
     def abrir_conversacion(self, id_: str) -> dict[str, Any]:
         """La retoma donde se dejo: el registro para pintarlo, y el agente con su estado y modo."""
-        if self._ocupado.is_set():
+        if not self._reservar():
             return {"ok": False, "error": "Sigo con la orden anterior."}
         try:
-            conv = self._historial.leer(id_)
-        except ValueError as e:
-            return {"ok": False, "error": str(e)}
-        if conv is None:
-            return {"ok": False, "error": "Esa conversacion ya no existe."}
+            try:
+                conv = self._historial.leer(id_)
+            except ValueError as e:
+                return {"ok": False, "error": str(e)}
+            if conv is None:
+                return {"ok": False, "error": "Esa conversacion ya no existe."}
 
-        self._conv = conv
+            self._conv = conv
 
-        def retomar() -> str:
-            from doombot.ventana.historial import deserializar
+            def retomar() -> str:
+                from doombot.ventana.historial import deserializar
 
-            self._montaje.agente.conversacion = deserializar(conv.get("agente", []))
-            modo = self._montaje.modos.aplicar(conv.get("modo", "global"))
-            self._activar_proyecto()
-            return modo
+                agente = self._montaje.agente
+                # Lo de la conversacion anterior no pasa a esta: su proyecto de trabajo
+                # (D-053), su plan (D-054) y las rutas ya resueltas de sus llamadas.
+                agente.olvidar()
+                agente.conversacion = deserializar(conv.get("agente", []))
+                modo = self._montaje.modos.aplicar(conv.get("modo", "global"))
+                self._activar_proyecto()
+                return modo
 
-        modo = self._hilo.submit(retomar).result() if self._montaje is not None else "global"
+            modo = self._hilo.submit(retomar).result() if self._montaje is not None else "global"
+        finally:
+            self._ocupado.clear()
         return {
             "ok": True,
             "id": conv["id"],

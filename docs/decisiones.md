@@ -2586,3 +2586,77 @@ las rutinas las escribe él.
 **Sin verificar.** El reloj con la ventana de verdad, en el sobremesa: que se vea bien en el
 registro y que hable con `voz: si`. Y la segunda parte de la idea de octubre (las rutinas
 que se repiten, como scripts aprobados), sin empezar.
+
+## D-056 — Menos tokens por paso: caché de prompt, plan al final y órdenes viejas compactadas
+
+**Contexto.** 17/12/2026. El usuario preguntó cuánto gasta el agente y si se podía mejorar.
+Medido: cada paso reenvía el prompt (~1.100 tokens, más memoria, taller y rutinas), las
+herramientas (~1.500 en una orden sencilla, ~2.700 programando; ya filtradas por D-049) y la
+conversación, que crece con cada orden. En el banco, 4.000–5.000 tokens por paso. Ningún
+backend usaba caché de prompt. Tres cosas lo empeoraban:
+- el plan (D-054) iba dentro del prompt del sistema y cambiaba en cada paso marcado: todo lo
+  de detrás dejaba de servir de la caché del proveedor;
+- las órdenes de hace tiempo se reenviaban con todos sus pasos (lo que escribió en cada
+  fichero, sus llamadas), aunque nadie volviera a mirarlos;
+- el modelo gastaba un paso entero pidiendo con `usar_herramientas` grupos que ya tenía
+  («Ya tenías ficheros, terminal»): en 2 de 5 órdenes del banco.
+
+**Decisión.**
+- **El plan va al final de la consulta, no en el prompt.** `backends/base.py` tiene un tipo
+  nuevo, `Aviso` (un `str`): texto de D.O.O.M para el modelo que va solo en esa consulta y no
+  se guarda. Lo usan el plan y el empujón de D-052. El prompt del sistema queda igual en
+  toda la orden.
+- **Caché de prompt en el backend de Claude**, marcada a mano en tres sitios que no cambian
+  de un paso a otro: las herramientas, el prompt y el último resultado ya omitido. Para eso
+  `base.py` tiene otro tipo, `Omitido` (un `ResultadoHerramienta`): el resultado viejo que
+  el bucle manda como una línea. Lo de detrás no se marca: los resultados recientes aún se
+  omitirán, y escribir en la caché cuesta un 25 % más sin volver a leerlo. Gemini, Groq y
+  Ollama reutilizan solos el principio que se repite; para ellos basta con que no cambie.
+- **Órdenes viejas compactadas.** De las órdenes de hace más de dos (sin contar la actual),
+  el modelo ve lo que se pidió y lo que contestó; los pasos de en medio siguen en la
+  conversación guardada. Una que no llegó a contestar deja «(Esta orden se quedó sin
+  terminar.)», para que su petición no se lea junto a la siguiente. El escudo (D-050) deja
+  de contar lo leído en ellas: el modelo ya no lo ve.
+- **Sin el paso de pedir lo que ya tiene.** El prompt ya no enumera los grupos («si te falta
+  una (ficheros, comandos…)»): con la lista delante, el modelo los pedía aunque los tuviera.
+  Dice que pida solo lo que no está entre sus herramientas.
+- **El banco cuenta lo que sale de la caché** del proveedor, en el formato de OpenAI
+  (Gemini, Groq) y en el de Anthropic: «77268 (16783 de caché)».
+
+**Descartado.**
+- **Omitir resultados por tandas** (de tres en tres en vez de uno a uno) para que la
+  conversación cambie menos a menudo: más tokens en cada paso, y solo lo aprovecharía Claude;
+  los demás reutilizan el principio común aunque cambie un resultado en medio.
+- **Sacar del prompt el contexto de cada orden** (memoria, taller, rutinas) para que el
+  prompt fuera igual entre órdenes: habría que guardarlo con cada orden en la conversación.
+  Dentro de una orden ya es fijo, y es donde se acumulan los pasos.
+- **Resumir las órdenes viejas con el modelo**: una petición más por orden. La respuesta
+  final ya resume lo que se hizo.
+- **Recortar las descripciones de las herramientas**, que son el trozo más grande (~2.500
+  tokens programando): cambiaría cómo las usa el modelo, y habría que medirlo con el banco
+  entero. Queda para después.
+
+**Verificado.**
+- Pruebas: el plan va en un aviso al final y el prompt no cambia en la orden
+  (`test_agent_plan.py`); las marcas de caché de Claude y lo omitido
+  (`test_agent_backends.py`); la compactación, con orden contestada y a medias
+  (`test_agent.py`); el escudo con órdenes compactadas (`test_escudo.py`); el banco, con los
+  dos formatos de uso (`test_banco.py`).
+- Banco con Gemini Flash-Lite, las mismas cinco órdenes (porcentaje, primos-cambio,
+  largo-meses, largo-agenda, rutina-lanzar):
+  - antes (`banco/resultados/2026-12-17 0828.md`): 77.268 tokens en 18 pasos, 5/5;
+  - después (`0836.md`): 69.130 en 16 pasos, 5/5. Los dos pasos de `usar_herramientas`
+    redundantes desaparecieron (también en 4 de 4 pruebas sueltas): rutina-lanzar pasó de
+    21.792 a 17.408, largo-meses de 12.211 a 8.193;
+  - otra pasada (`0839.md`): igual salvo largo-meses, que falló pidiendo permiso para un
+    comando con `${…}`, que el taller siempre pregunta (D-045). Variación del modelo, no de
+    esto.
+- Compactación, en una conversación real de cinco órdenes: al empezar la sexta, la
+  conversación que se manda baja de ~820 a ~414 tokens (un 8 % del paso entero en ese
+  momento, más cuantas más órdenes).
+- Gemini y el plan: dos pasos seguidos con el plan en el prompt sacaron 0 tokens de la
+  caché las dos veces; con el plan al final, 1.978 de 5.058 una vez y 0 la otra. Su caché es
+  automática e irregular: mover el plan es necesario, pero no lo garantiza.
+
+**Sin verificar.** La caché de Claude contra la API de verdad: aquí no hay clave. Debería
+verse en el banco con `DOOMBOT_MODELOS=anthropic:…`, como «N (M de caché)».

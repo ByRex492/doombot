@@ -560,3 +560,31 @@ def test_opciones_que_no_valen(args, monkeypatch):
 def test_los_resultados_van_a_su_carpeta_y_no_se_pierden():
     assert Path(banco.PROJECT_ROOT) / "banco" / "resultados" == banco.RESULTADOS
     assert banco.ORDENES.is_file()
+
+
+@pytest.mark.parametrize(
+    ("uso", "esperado"),
+    [
+        # OpenAI, Groq y Gemini: prompt_tokens ya cuenta lo cacheado.
+        ({"prompt_tokens": 10288, "prompt_tokens_details": {"cached_tokens": 8163}}, (10288, 8163)),
+        ({"prompt_tokens": 500}, (500, 0)),
+        # Anthropic: input_tokens es solo lo de despues del ultimo punto de cache.
+        (
+            {
+                "input_tokens": 50,
+                "cache_read_input_tokens": 3000,
+                "cache_creation_input_tokens": 200,
+            },
+            (3250, 3000),
+        ),
+        ({}, (0, 0)),
+    ],
+)
+def test_lee_los_tokens_de_cache_de_cada_proveedor(uso, esperado):
+    assert banco.leer_uso(uso) == esperado
+
+
+def test_el_informe_cuenta_lo_que_salio_de_cache():
+    r = banco.Resultado("x", "segun_orden", ok=True)
+    r.peticiones = [banco.Peticion("gemini/a", "paso", 400, True, 1000, 600)]
+    assert "1000 (600 de caché)" in banco.escribir_informe([r])

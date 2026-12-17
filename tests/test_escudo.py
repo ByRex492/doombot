@@ -306,6 +306,18 @@ def test_lo_de_fuera_cuenta_mientras_el_modelo_lo_ve():
     assert len(a.preguntas) == 1 and a.abiertas == ["https://otro-sitio.com/"]
 
 
+def test_una_orden_vieja_compactada_ya_no_cuenta_como_a_la_vista():
+    # D-056: tres ordenes despues, la pagina ya no le llega al modelo (solo la peticion y
+    # la respuesta de aquella orden), asi que el escudo tampoco la cuenta.
+    a = Montado(llamada("leer_url", url="https://ejemplo.org/"), PasoModelo("Leído."))
+    a("lee https://ejemplo.org/")
+    for orden in ("hola", "qué tal"):
+        a(orden)
+        assert a.m.agente.de_fuera()  # aun va entera (ordenes_enteras=2)
+    a("y ahora")
+    assert not a.m.agente.de_fuera()
+
+
 def test_leer_un_fichero_de_fuera_quita_la_autonomia_del_taller_y_uno_del_taller_no(
     taller, tmp_path
 ):

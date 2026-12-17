@@ -44,10 +44,12 @@ from typing import Any, Protocol
 
 from doombot.agent.herramientas import Herramienta, recortar, truncar
 from doombot.backends.base import (
+    Aviso,
     BackendError,
     EspecHerramienta,
     LlamadaHerramienta,
     MensajeAgente,
+    Omitido,
     PasoModelo,
     ResultadoHerramienta,
     ToolCaller,
@@ -87,6 +89,7 @@ _HAGO_YA = re.compile(
     rf"(?:{_HAGO}\s*(?:\S+\s+){{0,3}}?{_YA}\b|{_YA}\s+{_HAGO})"
 )
 _FRASES = re.compile(r"(?<=[.!…])\s+")
+A_MEDIAS = "(Esta orden se quedo sin terminar.)"
 EMPUJON = (
     "[D.O.O.M] Has dicho lo que vas a hacer, pero no has llamado a ninguna herramienta, "
     "y el usuario sigue esperando. Si hay que hacerlo, hazlo ahora con la herramienta que "
@@ -216,6 +219,7 @@ class Agente:
         # 8.000): cada paso reenvia todo, asi que lo leido se recorta mas.
         max_resultado: int = 3500,
         ventana: int = 3,
+        ordenes_enteras: int = 2,
     ) -> None:
         self.cerebro = cerebro
         self.herramientas = {h.nombre: h for h in herramientas}
@@ -260,6 +264,9 @@ class Agente:
         self._techo = techo or max_pasos * 3
         self._max_resultado = max_resultado
         self._ventana = ventana
+        # Las ordenes anteriores a estas van al modelo con lo que se pidio y lo que se
+        # contesto, sin los pasos de en medio (D-056).
+        self._ordenes_enteras = ordenes_enteras
         # La conversacion sobrevive entre tareas, como una sesion de Claude
         # Code: "ahora cierralo" necesita saber que se abrio antes.
         self.conversacion: list[MensajeAgente] = []
@@ -316,8 +323,10 @@ class Agente:
             if self._parar:
                 return self._parado(informe)
             self._avisar("pensando", {"paso": n + 1})
+            # El prompt es el mismo en toda la orden: lo que cambia de un paso a otro va
+            # al final, para que el principio de la consulta se pueda cachear (D-056).
             paso = self.cerebro.paso(
-                self._vista() + empujon, self._especs(), system=self._con_plan(system)
+                self._vista() + empujon + self._avisos(), self._especs(), system=system
             )
             empujon = []
             n += 1
@@ -327,7 +336,7 @@ class Agente:
                 empujado = True
                 self.narrar("comentario", paso.texto)
                 pedir = " (si no la ves, pidela con usar_herramientas)" if self.seleccion else ""
-                empujon = [paso, EMPUJON.format(pedir=pedir)]
+                empujon = [paso, Aviso(EMPUJON.format(pedir=pedir))]
                 continue
             self.conversacion.append(paso)
 
@@ -377,11 +386,16 @@ class Agente:
             motivo = f"Llevo {n - desde} pasos sin acabar ningun paso del plan"
         return f"{motivo}. Va asi: {self.plan.lista()}. {sigo}"
 
-    def _con_plan(self, system: str | None) -> str | None:
-        """El prompt de este paso: el de la orden, mas el plan si queda algo por hacer."""
+    def _avisos(self) -> list[MensajeAgente]:
+        """Lo que va al final de esta consulta y no se guarda: el plan, si queda algo por hacer.
+
+        Iba en el prompt del sistema, y cambiaba cada vez que se marcaba un paso: todo lo
+        que venia detras -la conversacion entera- dejaba de servir de la cache del
+        proveedor (D-056). Al final de la consulta, solo cambia lo ultimo.
+        """
         if self.plan is None or not self.plan.activo:
-            return system
-        return "\n\n".join(p for p in (system, self.plan.para_el_modelo()) if p)
+            return []
+        return [Aviso(f"[D.O.O.M] {self.plan.para_el_modelo()}")]
 
     def usadas(self) -> list[str]:
         """Las herramientas que ya han dado resultado en la orden en curso, en orden."""
@@ -420,6 +434,7 @@ class Agente:
         ]
         visibles = {*indices[max(0, len(indices) - self._ventana) :]}
         visibles |= {i for i in indices if i >= self._inicio}
+        visibles -= self._compactado()[0]
         catalogo = self._catalogo()
         llamadas: dict[str, LlamadaHerramienta] = {}
         leidos = []
@@ -592,6 +607,30 @@ class Agente:
                 resultado += hallazgo.nota
         return resultado
 
+    def _compactado(self) -> tuple[set[int], set[int]]:
+        """Lo que la vista quita de las ordenes viejas, y cuales se quedaron a medias.
+
+        De una orden de hace mas de ``ordenes_enteras`` (sin contar la de ahora) queda lo
+        que se pidio y la respuesta final: los pasos de en medio -lo que escribio en cada
+        fichero, lo que dijo mientras, las llamadas y sus resultados- se reenviaban en
+        cada paso de cada orden siguiente sin que nadie volviera a mirarlos (D-056). La
+        respuesta suele contar lo que se hizo, y el detalle sigue en la conversacion
+        guardada. Una orden que no llego a contestar (el limite, "para") deja una linea
+        que lo dice, para que su peticion no se lea junto a la siguiente como una sola.
+        """
+        inicios = [i for i, m in enumerate(self.conversacion) if isinstance(m, str)]
+        viejas = inicios[: max(0, len(inicios) - 1 - self._ordenes_enteras)]
+        quitar: set[int] = set()
+        a_medias: set[int] = set()
+        for n, inicio in enumerate(viejas):
+            fin = inicios[n + 1]
+            final = self.conversacion[fin - 1]
+            contesto = isinstance(final, PasoModelo) and not final.llamadas and fin - 1 > inicio
+            quitar.update(range(inicio + 1, fin - 1 if contesto else fin))
+            if not contesto:
+                a_medias.add(inicio)
+        return quitar, a_medias
+
     def _vista(self) -> list[MensajeAgente]:
         """La conversacion que se le manda al modelo, con lo viejo enmascarado.
 
@@ -605,11 +644,16 @@ class Agente:
             i for i, m in enumerate(self.conversacion) if isinstance(m, ResultadoHerramienta)
         ]
         viejos = set(indices[: max(0, len(indices) - self._ventana)])
+        quitar, a_medias = self._compactado()
         vista: list[MensajeAgente] = []
         for i, m in enumerate(self.conversacion):
-            if i in viejos and isinstance(m, ResultadoHerramienta):
+            if i in quitar:
+                continue
+            if i in a_medias:
+                vista += [m, PasoModelo(A_MEDIAS)]
+            elif i in viejos and isinstance(m, ResultadoHerramienta):
                 vista.append(
-                    ResultadoHerramienta(
+                    Omitido(
                         m.id, m.nombre, f"[resultado anterior de {m.nombre}, ya usado: omitido]"
                     )
                 )

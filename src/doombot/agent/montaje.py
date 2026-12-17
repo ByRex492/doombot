@@ -189,9 +189,11 @@ def system_prompt(
         "- Si el usuario no autoriza una accion, no la repitas.",
         *(
             [
-                "- No todas tus herramientas estan cargadas: si te falta una (ficheros, comandos, "
-                "programar, pulsar en paginas, calcular, graficas, mirar la pantalla), cargala con "
-                "usar_herramientas antes de decir que no puedes."
+                # Sin enumerar grupos (D-056): con la lista aqui, el modelo pedia "ficheros,
+                # terminal" aunque ya los tuviera, y gastaba un paso entero en ello.
+                "- No todas tus herramientas estan cargadas. Si la que necesitas no esta entre "
+                "las tuyas, pidela con usar_herramientas antes de decir que no puedes; las que "
+                "ya tienes, usalas sin pedirlas."
             ]
             if con_seleccion
             else []

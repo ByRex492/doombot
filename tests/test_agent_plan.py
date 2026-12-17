@@ -8,7 +8,7 @@ from doombot.agent.bucle import Agente
 from doombot.agent.herramientas import Herramienta, texto
 from doombot.agent.montaje import montar
 from doombot.agent.plan import Plan
-from doombot.backends.base import LlamadaHerramienta, PasoModelo
+from doombot.backends.base import Aviso, LlamadaHerramienta, PasoModelo
 from doombot.config import Settings
 
 
@@ -21,9 +21,12 @@ class Guion:
         self.pasos = list(pasos)
         self.prompts: list[str | None] = []
         self.especs: list[list[str]] = []
+        self.avisos: list[str] = []
+        """Los avisos del final de cada consulta (D-056), juntos."""
 
     def paso(self, conversacion, herramientas, *, system=None):
         self.prompts.append(system)
+        self.avisos.append("\n".join(m for m in conversacion if isinstance(m, Aviso)))
         self.especs.append([e.nombre for e in herramientas])
         return self.pasos.pop(0) if self.pasos else PasoModelo("Listo.")
 
@@ -159,14 +162,18 @@ def test_un_plan_a_medias_sigue_en_la_orden_siguiente_y_uno_acabado_no():
 # -- el plan en el bucle ----------------------------------------------------------
 
 
-def test_el_plan_va_en_el_prompt_mientras_quedan_pasos():
+def test_el_plan_va_al_final_de_la_consulta_y_no_cambia_el_prompt():
+    # D-056: el prompt de la orden no cambia al marcar pasos, para que la cache del
+    # proveedor siga valiendo; el plan va en un aviso al final, que no se guarda.
     a, cerebro, _, _ = agente(apuntar("a", "b"), hecho(1), hecho(2))
     a.ejecutar("haz algo largo")
-    sin, con1, con2, acabado = cerebro.prompts
-    assert "Plan en curso" not in (sin or "")
-    assert "[ ] 1. a  <- siguiente" in con1
-    assert "[x] 1. a" in con2 and "[ ] 2. b  <- siguiente" in con2
-    assert "Plan en curso" not in (acabado or "")
+    assert len(set(cerebro.prompts)) == 1 and "Plan en curso" not in (cerebro.prompts[0] or "")
+    assert cerebro.avisos[0] == ""
+    assert cerebro.avisos[1].startswith("[D.O.O.M] Plan en curso")
+    assert "[ ] 1. a  <- siguiente" in cerebro.avisos[1]
+    assert "[x] 1. a" in cerebro.avisos[2] and "[ ] 2. b  <- siguiente" in cerebro.avisos[2]
+    assert cerebro.avisos[3] == ""  # plan acabado: ya no va
+    assert not any(isinstance(m, Aviso) for m in a.conversacion)
 
 
 def test_mientras_avanza_el_limite_no_corta():
@@ -221,7 +228,7 @@ def test_sigue_continua_el_plan_y_olvidar_lo_borra():
     a, cerebro, _, _ = agente(apuntar("a", "b"), hecho(1), PasoModelo("Paro aqui."), hecho(2))
     a.ejecutar("haz algo largo")
     a.ejecutar("sigue")
-    assert "[x] 1. a" in cerebro.prompts[3]
+    assert "[x] 1. a" in cerebro.avisos[3]
     a.olvidar()
     assert a.plan.pasos == []
 

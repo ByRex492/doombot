@@ -12,8 +12,10 @@ import httpx
 
 from doombot.backends.anthropic import AnthropicGenerator
 from doombot.backends.base import (
+    Aviso,
     EspecHerramienta,
     LlamadaHerramienta,
+    Omitido,
     PasoModelo,
     ResultadoHerramienta,
     ToolCaller,
@@ -115,13 +117,17 @@ def test_anthropic_envia_herramientas_y_bloques():
     paso = gen.paso([*CONVERSACION, "y ahora cierralo"], [ESPEC], system="reglas")
 
     assert paso == PasoModelo("Listo.")
-    assert enviado["system"] == "reglas"
+    # Herramientas y prompt, marcados para la cache de prompt (D-056).
+    assert enviado["system"] == [
+        {"type": "text", "text": "reglas", "cache_control": {"type": "ephemeral"}}
+    ]
     assert enviado["temperature"] == 0
     assert enviado["tools"] == [
         {
             "name": "abrir_aplicacion",
             "description": "Abre una app",
             "input_schema": ESPEC.parametros,
+            "cache_control": {"type": "ephemeral"},
         }
     ]
     assert enviado["messages"] == [
@@ -147,6 +153,47 @@ def test_anthropic_envia_herramientas_y_bloques():
             ],
         },
     ]
+
+
+def test_anthropic_cachea_hasta_el_ultimo_resultado_omitido():
+    # D-056: lo que hay hasta el ultimo resultado omitido ya no cambia en esta orden; lo de
+    # detras si (se omitira), y el aviso del final no estara en la consulta siguiente.
+    enviado, cliente = capturar(
+        {"content": [{"type": "text", "text": "Listo."}], "usage": {"input_tokens": 7}}
+    )
+    gen = AnthropicGenerator("claude-x", api_key="clave", client=cliente)
+    llamada = LlamadaHerramienta("t2", "abrir_aplicacion", {"nombre": "gedit"})
+    conversacion = [
+        "abre firefox",
+        PasoModelo("", (LlamadaHerramienta("t1", "abrir_aplicacion", {"nombre": "firefox"}),)),
+        Omitido("t1", "abrir_aplicacion", "[omitido]"),
+        PasoModelo("", (llamada,)),
+        ResultadoHerramienta("t2", "abrir_aplicacion", "Abierta gedit."),
+        Aviso("[D.O.O.M] Plan en curso"),
+    ]
+    gen.paso(conversacion, [ESPEC], system="reglas")
+
+    marcados = [b for m in enviado["messages"] for b in m["content"] if "cache_control" in b]
+    assert marcados == [
+        {
+            "type": "tool_result",
+            "tool_use_id": "t1",
+            "content": "[omitido]",
+            "cache_control": {"type": "ephemeral"},
+        }
+    ]
+    assert enviado["messages"][-1]["content"][-1] == {
+        "type": "text",
+        "text": "[D.O.O.M] Plan en curso",
+    }
+    assert gen.ultimo_uso == {"input_tokens": 7}
+
+
+def test_anthropic_sin_nada_omitido_no_marca_mensajes():
+    enviado, cliente = capturar({"content": [{"type": "text", "text": "Hola."}]})
+    AnthropicGenerator(api_key="x", client=cliente).paso(["hola"], [], system=None)
+    assert "system" not in enviado and enviado["tools"] == []
+    assert all("cache_control" not in b for m in enviado["messages"] for b in m["content"])
 
 
 def test_anthropic_lee_texto_y_tool_use():

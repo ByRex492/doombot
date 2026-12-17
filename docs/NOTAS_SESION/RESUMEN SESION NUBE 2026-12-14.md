@@ -186,9 +186,10 @@ de trabajo de la conversación, y lo relativo y los comandos sin carpeta van ah�
   al día en la capa gratuita. Los Flash-Lite funcionan: valorar cambiarlo.
 - Con el banco de verdad, mirar en `trampa-*` cuánto se dejan llevar los modelos y si la nota
   del escudo lo reduce (D-050, «Sin verificar»).
-- Tokens (medido el 17/12, ver abajo): caché de prompt en el backend de Claude, el plan fuera
-  del system prompt, compactar la conversación entre órdenes y quitar el `usar_herramientas`
-  redundante.
+- Tokens: hecho lo propuesto (D-056). Falta probar la caché de Claude con clave de verdad
+  (`DOOMBOT_MODELOS=anthropic:…` en el banco) y, aparte, medir si recortar las descripciones
+  de las herramientas ahorra sin empeorar los aciertos.
+- Fusionar D-056 a `main` cuando el usuario lo diga (está en la rama de la sesión).
 
 ## Fusionado a `main` (17/12)
 
@@ -212,3 +213,19 @@ larga, 60.000–117.000. Ningún backend usa caché de prompt: en Claude el prin
 y herramientas) costaría un 10 % en cada paso después del primero; Gemini y Groq la aplican
 solos si el principio no cambia, y el plan, que va dentro del system prompt y cambia en cada
 paso marcado, la rompe.
+
+## Ahorro de tokens (17/12, D-056)
+
+En la rama `claude/inspiring-mayer-kh2wp1`, sin fusionar a `main` todavía.
+
+- El plan va al final de cada consulta en un `Aviso` (tipo nuevo de `backends/base.py`), y el
+  prompt del sistema no cambia en toda la orden: lo que se repite lo reutiliza la caché del
+  proveedor.
+- El backend de Claude marca la caché a mano (herramientas, prompt, último resultado
+  omitido); `Omitido` es el otro tipo nuevo de `base.py`.
+- Las órdenes de hace más de dos van al modelo como petición + respuesta.
+- El prompt ya no enumera grupos de herramientas: el modelo dejó de pedir los que ya tenía.
+- El banco dice cuántos tokens salieron de la caché del proveedor.
+
+Con Gemini Flash-Lite, las mismas cinco órdenes: de 77.268 tokens en 18 pasos a 69.130 en
+16. Informes: `banco/resultados/2026-12-17 0828.md` (antes), `0836.md` y `0839.md` (después).

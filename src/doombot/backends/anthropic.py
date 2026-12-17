@@ -26,6 +26,7 @@ from doombot.backends.base import (
     EspecHerramienta,
     LlamadaHerramienta,
     MensajeAgente,
+    Omitido,
     PasoModelo,
     ResultadoHerramienta,
     Turno,
@@ -34,6 +35,11 @@ from doombot.config import Settings, settings
 
 _BASE_URL = "https://api.anthropic.com/v1/messages"
 _API_VERSION = "2023-06-01"
+
+# Cache de prompt (D-056): lo marcado se guarda unos minutos y, si la consulta siguiente
+# empieza igual, se cobra a un 10 %. Escribirlo cuesta un 25 % mas, asi que solo se
+# marca lo que se va a repetir.
+_CACHE = {"type": "ephemeral"}
 
 # Igual que en Ollama: conectar falla rapido si algo va mal, pero un modelo
 # grande razonando puede tardar minutos en terminar de generar.
@@ -59,6 +65,8 @@ class AnthropicGenerator:
         # Igual que en OllamaGenerator: el cliente se puede inyectar, asi se
         # prueba esta clase entera sin clave ni red de por medio.
         self._client = client or httpx.Client(timeout=_TIMEOUT)
+        self.ultimo_uso: dict[str, Any] = {}
+        """``usage`` de la ultima respuesta de ``paso``: tokens de entrada, de cache y de salida."""
 
     @classmethod
     def from_config(cls, config: Settings | None = None, **kwargs: Any) -> AnthropicGenerator:
@@ -124,8 +132,15 @@ class AnthropicGenerator:
         queda aqui dentro: Anthropic devuelve bloques ``tool_use`` con su
         ``id``, y espera los resultados como bloques ``tool_result`` dentro de
         un mensaje del usuario, no como un rol propio.
+
+        Con cache de prompt (D-056), en tres puntos que no cambian de un paso a otro de la
+        misma orden: las herramientas, el prompt del sistema y el ultimo resultado ya
+        omitido. Detras de el, los resultados recientes aun se van a omitir, y los avisos
+        del final no estaran en la consulta siguiente: marcarlos seria pagar la escritura
+        sin volver a leerla.
         """
         mensajes: list[dict[str, Any]] = []
+        fijo: dict[str, Any] | None = None
 
         def anadir(rol: str, bloque: dict[str, Any]) -> None:
             # La API exige alternar roles: varios resultados seguidos, o un
@@ -152,11 +167,19 @@ class AnthropicGenerator:
                         },
                     )
             elif isinstance(m, ResultadoHerramienta):
-                anadir(
-                    "user",
-                    {"type": "tool_result", "tool_use_id": m.id, "content": m.contenido},
-                )
+                bloque = {"type": "tool_result", "tool_use_id": m.id, "content": m.contenido}
+                anadir("user", bloque)
+                if isinstance(m, Omitido):
+                    fijo = bloque
+        if fijo is not None:
+            fijo["cache_control"] = _CACHE
 
+        herramientas_api: list[dict[str, Any]] = [
+            {"name": h.nombre, "description": h.descripcion, "input_schema": h.parametros}
+            for h in herramientas
+        ]
+        if herramientas_api:
+            herramientas_api[-1]["cache_control"] = _CACHE
         cuerpo: dict[str, Any] = {
             "model": self._model,
             # Escribir un fichero entero cabe en un solo turno: 1024 se queda
@@ -164,15 +187,13 @@ class AnthropicGenerator:
             "max_tokens": max(self._max_tokens, 4096),
             "temperature": 0,
             "messages": mensajes,
-            "tools": [
-                {"name": h.nombre, "description": h.descripcion, "input_schema": h.parametros}
-                for h in herramientas
-            ],
+            "tools": herramientas_api,
         }
         if system:
-            cuerpo["system"] = system
+            cuerpo["system"] = [{"type": "text", "text": system, "cache_control": _CACHE}]
 
         datos = self._post(cuerpo)
+        self.ultimo_uso = datos.get("usage") or {}
         textos = []
         llamadas = []
         for b in datos.get("content", []):

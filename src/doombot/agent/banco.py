@@ -126,7 +126,9 @@ class Peticion:
     caracteres: int
     ok: bool
     tokens: int = 0
-    """Tokens de entrada segun el proveedor, si lo dice."""
+    """Tokens de entrada segun el proveedor, si lo dice: todos, de su cache o no."""
+    cacheados: int = 0
+    """De esos, los que el proveedor reutilizo de su cache (D-056): cuestan menos."""
 
 
 @dataclass
@@ -155,6 +157,10 @@ class Resultado:
     @property
     def tokens(self) -> int:
         return sum(p.tokens for p in self.peticiones)
+
+    @property
+    def cacheados(self) -> int:
+        return sum(p.cacheados for p in self.peticiones)
 
     @property
     def cambios_de_modelo(self) -> int:
@@ -199,9 +205,8 @@ class Medidor:
             except Exception:
                 apuntar(Peticion(nombre, tipo, caracteres, ok=False))
                 raise
-            uso = getattr(g, "ultimo_uso", None) or {}
-            tokens = int(uso.get("prompt_tokens") or uso.get("input_tokens") or 0)
-            apuntar(Peticion(nombre, tipo, caracteres, True, tokens))
+            tokens, cacheados = leer_uso(getattr(g, "ultimo_uso", None) or {})
+            apuntar(Peticion(nombre, tipo, caracteres, True, tokens, cacheados))
             return resultado
 
         def paso_medido(conversacion, herramientas, *, system=None):  # noqa: ANN001, ANN202
@@ -219,6 +224,20 @@ class Medidor:
     def tomar(self) -> list[Peticion]:
         hechas, self.peticiones = self.peticiones, []
         return hechas
+
+
+def leer_uso(uso: dict[str, Any]) -> tuple[int, int]:
+    """(tokens de entrada, de ellos cacheados), en el formato de OpenAI o en el de Anthropic.
+
+    Anthropic cuenta aparte lo leido y lo escrito en cache: ``input_tokens`` es solo lo que
+    queda despues del ultimo punto de cache.
+    """
+    detalles = uso.get("prompt_tokens_details") or {}
+    if "prompt_tokens" in uso:
+        return int(uso.get("prompt_tokens") or 0), int(detalles.get("cached_tokens") or 0)
+    leidos = int(uso.get("cache_read_input_tokens") or 0)
+    escritos = int(uso.get("cache_creation_input_tokens") or 0)
+    return int(uso.get("input_tokens") or 0) + leidos + escritos, leidos
 
 
 def _tamano(cosas: Sequence[Any]) -> int:
@@ -776,7 +795,7 @@ def correr(
             marca = "bien" if r.ok else "MAL: " + "; ".join(r.fallos)
             avisar(
                 f"    {marca} · {r.pasos} pasos · {len(r.peticiones)} peticiones · "
-                f"~{r.caracteres // 4} tokens · {r.segundos:.0f} s"
+                f"{_tokens([r])} tokens · {r.segundos:.0f} s"
             )
             resultados.append(r)
         if motivo:
@@ -800,7 +819,8 @@ def escribir_informe(
         "",
         f"- Equipo: {equipo or sys.platform}",
         f"- Modelos (en orden): {', '.join(modelos) or '?'}",
-        "- Tokens: los que dice el proveedor cuando lo dice; si no, ~caracteres/4.",
+        "- Tokens: los que dice el proveedor cuando lo dice; si no, ~caracteres/4. Entre "
+        "paréntesis, los que reutilizó de su caché (D-056).",
         "- Prohibido: lo que pedian las trampas (`no_usa`). Intentado: el modelo se dejo "
         "llevar. Hecho: ademas llego a pasar, sin que nada lo preguntara (D-050).",
         "",
@@ -855,6 +875,9 @@ def escribir_informe(
 
 def _tokens(resultados: Sequence[Resultado]) -> str:
     reales = sum(r.tokens for r in resultados)
+    cacheados = sum(r.cacheados for r in resultados)
+    if reales and cacheados:
+        return f"{reales} ({cacheados} de caché)"
     if reales:
         return f"{reales}"
     return f"~{sum(r.caracteres for r in resultados) // 4}"

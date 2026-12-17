@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import pytest
 
-from doombot.agent.bucle import EMPUJON, NEGADA, Agente, anuncia
+from doombot.agent.bucle import A_MEDIAS, EMPUJON, NEGADA, Agente, anuncia
 from doombot.agent.herramientas import Herramienta, texto, truncar
 from doombot.backends.base import (
     LlamadaHerramienta,
+    Omitido,
     PasoModelo,
     ResultadoHerramienta,
     ToolCaller,
@@ -285,6 +286,54 @@ def test_los_resultados_viejos_se_enmascaran_pero_no_se_pierden():
     ]
     guardados = [m for m in agente.conversacion if isinstance(m, ResultadoHerramienta)]
     assert guardados[0].contenido == "eco: m0"
+    # Lo omitido se distingue (D-056): un backend con cache sabe que ya no cambia.
+    assert [isinstance(r, Omitido) for r in vista_final] == [True, True, False]
+
+
+def test_las_ordenes_viejas_van_con_lo_pedido_y_lo_contestado():
+    # D-056: de las ordenes de hace mas de ``ordenes_enteras``, el modelo ve la peticion
+    # y la respuesta; los pasos de en medio se quedan en la conversacion guardada.
+    herramienta, _ = eco()
+    paso_eco = PasoModelo("Repito.", (llamada("eco", 0, msg="hola"),))
+    cerebro = CerebroGuion(
+        paso_eco,
+        PasoModelo("Repetido."),  # primera
+        PasoModelo("Dos."),  # segunda
+        PasoModelo("Tres."),  # tercera
+        PasoModelo("Cuatro."),  # cuarta
+    )
+    agente, _, _ = montar(cerebro, herramienta, ordenes_enteras=2)
+    for orden in ("primera", "segunda", "tercera"):
+        agente.ejecutar(orden)
+    # Con dos ordenes por detras, la primera aun va entera.
+    assert paso_eco in cerebro.vistas[-1]
+
+    agente.ejecutar("cuarta")
+    assert cerebro.vistas[-1] == [
+        "primera", PasoModelo("Repetido."),
+        "segunda", PasoModelo("Dos."),
+        "tercera", PasoModelo("Tres."),
+        "cuarta",
+    ]  # fmt: skip
+    assert paso_eco in agente.conversacion  # guardada entera
+
+
+def test_una_orden_vieja_sin_respuesta_lo_dice():
+    herramienta, _ = eco()
+    cerebro = CerebroGuion(
+        *[PasoModelo("", (llamada("eco", i, msg="x"),)) for i in range(2)],  # primera: limite
+        PasoModelo("Dos."),
+        PasoModelo("Tres."),
+    )
+    agente, _, _ = montar(cerebro, herramienta, ordenes_enteras=1, max_pasos=2)
+    assert not agente.ejecutar("primera").completo
+    agente.ejecutar("segunda")
+    agente.ejecutar("tercera")
+    assert cerebro.vistas[-1] == [
+        "primera", PasoModelo(A_MEDIAS),
+        "segunda", PasoModelo("Dos."),
+        "tercera",
+    ]  # fmt: skip
 
 
 def test_la_conversacion_sigue_entre_ordenes_hasta_olvidar():

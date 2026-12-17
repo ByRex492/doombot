@@ -176,7 +176,8 @@ class Seleccion:
         return Herramienta(
             USAR,
             "Carga herramientas que ahora no tienes, para seguir con la orden. Usala antes "
-            f"de decir que no puedes hacer algo. Grupos sin cargar: {grupos}.",
+            f"de decir que no puedes hacer algo. Grupos sin cargar: {grupos}. Las que ya ves "
+            "estan cargadas: usalas sin pedirlas.",
             usar,
             {"grupos": texto("Uno o varios, separados por comas, ej. 'ficheros, terminal'.")},
             requeridos=("grupos",),
@@ -195,7 +196,7 @@ class Seleccion:
             nombres = [n for g in _con_juntos(nuevos) for n in faltan.get(g, [])]
             partes.append(f"Cargadas: {', '.join(nombres)}. Ya puedes usarlas.")
         if ya:
-            partes.append(f"Ya tenias {', '.join(ya)}.")
+            partes.append(f"Ya tenias {', '.join(ya)}: usalas sin volver a pedirlas.")
         if raros:
             hay = ", ".join(faltan) or "ninguno, ya tienes todas"
             partes.append(f"No hay grupo {', '.join(raros)}. Sin cargar: {hay}.")

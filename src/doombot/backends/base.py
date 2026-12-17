@@ -227,8 +227,32 @@ class ResultadoHerramienta:
     contenido: str
 
 
+@dataclass(frozen=True)
+class Omitido(ResultadoHerramienta):
+    """Un resultado viejo que el bucle ya no manda entero: solo una linea (D-056).
+
+    Para un backend es un ``ResultadoHerramienta`` como otro. Uno con cache de prompt
+    sabe asi hasta donde la conversacion ya no va a cambiar: lo omitido se queda
+    omitido, y lo que hay detras aun se omitira cuando lleguen resultados nuevos.
+    """
+
+
+class Aviso(str):
+    """Texto de D.O.O.M para el modelo que va solo en esta consulta, al final (D-056).
+
+    El plan en curso, o el empujon al modelo que anuncio algo y no lo hizo: cambian
+    de un paso a otro y no se guardan en la conversacion. Al final, y no en el prompt
+    del sistema, para que el principio de la consulta siga siendo el mismo y el
+    proveedor lo pueda sacar de su cache. Para un backend es texto del usuario como
+    cualquier ``str``; uno que marca la cache a mano no lo marca: en la consulta
+    siguiente ya no estara.
+    """
+
+    __slots__ = ()
+
+
 # Una conversacion de agente: texto del usuario, pasos del modelo y resultados
-# de herramientas, en orden.
+# de herramientas, en orden. Puede acabar en uno o varios ``Aviso``.
 MensajeAgente = str | PasoModelo | ResultadoHerramienta
 
 

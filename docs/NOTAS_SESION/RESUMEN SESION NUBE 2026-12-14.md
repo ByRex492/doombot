@@ -235,7 +235,7 @@ Con Gemini Flash-Lite, las mismas cinco órdenes: de 77.268 tokens en 18 pasos a
 
 ## Cuestionario de bienvenida (17/12, D-057)
 
-En la rama, sin fusionar a `main`.
+Fusionado a `main` el 17/12.
 
 - Recién instalado (perfil vacío), la primera orden lleva una línea para que D.O.O.M ofrezca
   unas preguntas para conocer al usuario; una sola vez por equipo. También se pide:
